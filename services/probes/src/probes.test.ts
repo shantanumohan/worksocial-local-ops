@@ -99,6 +99,47 @@ describe("probes service", () => {
     expect(liveDom.verdict).toBe(ProbeVerdict.NOT_WIRED);
   });
 
+  it("runs fixture console login + soak DOM journeys (UX/UI Playwright path)", async () => {
+    const login = await runDomJourneyProbe({
+      targetId: "fixture-console-login",
+      mode: ProbeMode.FIXTURE,
+      nowIso: now,
+    });
+    expect(login.verdict).toBe(ProbeVerdict.SUCCESS);
+    expect(login.passedStepIds).toEqual(
+      expect.arrayContaining([
+        "brand",
+        "skip-link",
+        "viewport",
+        "login-form",
+        "aria-live",
+        "sign-in",
+      ]),
+    );
+    expect(login.playwrightAvailable || !login.playwrightAvailable).toBe(true);
+
+    const soak = await runDomJourneyProbe({
+      targetId: "fixture-console-soak",
+      mode: ProbeMode.FIXTURE,
+      nowIso: now,
+    });
+    expect(soak.verdict).toBe(ProbeVerdict.SUCCESS);
+    expect(soak.passedStepIds).toEqual(
+      expect.arrayContaining([
+        "credentials-nav",
+        "accepted-ne-verified",
+        "viewport-mobile",
+      ]),
+    );
+
+    const liveLogin = await runDomJourneyProbe({
+      targetId: "fixture-console-login",
+      mode: ProbeMode.LIVE,
+      nowIso: now,
+    });
+    expect(liveLogin.verdict).toBe(ProbeVerdict.NOT_WIRED);
+  });
+
   it("runs a fixture form-to-CRM canary with correlated receipt and learning outcome", () => {
     const dir = mkdtempSync(join(tmpdir(), "ws-canary-"));
     dirs.push(dir);

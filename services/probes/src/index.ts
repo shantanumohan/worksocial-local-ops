@@ -7,9 +7,13 @@ export const packageName = "@worksocial/probes" as const;
 
 export {
   FIXTURE_CONTACT_HTML,
+  FIXTURE_CONSOLE_LOGIN_HTML,
+  FIXTURE_CONSOLE_SOAK_HTML,
   FIXTURE_HTTP_TARGETS,
   FIXTURE_DOM_TARGETS,
   FIXTURE_DOM_JOURNEY_STEPS,
+  FIXTURE_CONSOLE_LOGIN_JOURNEY_STEPS,
+  FIXTURE_CONSOLE_SOAK_JOURNEY_STEPS,
   approvedLiveProbeHosts,
 } from "./fixtures.js";
 export {
