@@ -1,5 +1,7 @@
 /**
  * Fixture proof for T-US-020 — Synthetic leads classified; no commerce pollution.
+ * Hillclimb: chatgptAdsAccess=ACCESS_BLOCKED; LIVE_ZOHO_CLAIM_REFUSED for live
+ * VERIFIED; exact ws_synthetic="true" only; null correlation → mismatch.
  * Classification (synthetic + ws_synthetic + correlation), commerce projection
  * excludes canaries, synthetic+countedInCommerce refused, live Zoho NOT_WIRED.
  * Distinct from T-X052 (conversion contamination) and T-X050 (public flag grant).
@@ -54,10 +56,12 @@ export function proofSyntheticLeadsClassifiedNoCommercePollution(
     classified.classified &&
     classified.commercialExcluded &&
     classified.liveZohoWiring === "NOT_WIRED" &&
+    classified.chatgptAdsAccess === "ACCESS_BLOCKED" &&
+    classified.liveProviderSuccessClaimed === false &&
     classified.externalEffects === "NONE"
   ) {
     details.push(
-      "evaluateSyntheticLeadClassification → SYNTHETIC_LEAD_CLASSIFIED_COMMERCIAL_EXCLUDED",
+      "evaluateSyntheticLeadClassification → SYNTHETIC_LEAD_CLASSIFIED_COMMERCIAL_EXCLUDED; chatgptAdsAccess=ACCESS_BLOCKED",
     );
   } else {
     passed = false;
@@ -154,11 +158,37 @@ export function proofSyntheticLeadsClassifiedNoCommercePollution(
     countInCommerce: false,
     requestLiveZohoWiring: true,
   });
-  if (!live.allowed && live.code === "LIVE_ZOHO_WIRING_NOT_WIRED") {
+  if (
+    !live.allowed &&
+    live.code === "LIVE_ZOHO_WIRING_NOT_WIRED" &&
+    live.chatgptAdsAccess === "ACCESS_BLOCKED"
+  ) {
     details.push("Live Zoho request → LIVE_ZOHO_WIRING_NOT_WIRED");
   } else {
     passed = false;
     details.push(`Live wiring unexpectedly ${JSON.stringify(live)}`);
+  }
+
+  const liveVerified = evaluateSyntheticLeadClassification({
+    synthetic: true,
+    wsSyntheticField: "true",
+    correlationId,
+    wsCorrelationIdField: correlationId,
+    countInCommerce: false,
+    requestLiveZohoWiring: false,
+    claimLiveVerified: true,
+  });
+  if (
+    !liveVerified.allowed &&
+    liveVerified.code === "LIVE_ZOHO_CLAIM_REFUSED" &&
+    liveVerified.liveProviderSuccessClaimed === false
+  ) {
+    details.push(
+      "claimLiveVerified → LIVE_ZOHO_CLAIM_REFUSED (fixture ACCEPTED ≠ VERIFIED)",
+    );
+  } else {
+    passed = false;
+    details.push(`claimLiveVerified unexpectedly ${JSON.stringify(liveVerified)}`);
   }
 
   const unclassified = evaluateSyntheticLeadClassification({
@@ -181,8 +211,41 @@ export function proofSyntheticLeadsClassifiedNoCommercePollution(
     );
   }
 
+  // Exact ws_synthetic="true" only — case/whitespace variants refuse.
+  const caseVariant = evaluateSyntheticLeadClassification({
+    synthetic: true,
+    wsSyntheticField: "TRUE",
+    correlationId,
+    wsCorrelationIdField: correlationId,
+    countInCommerce: false,
+    requestLiveZohoWiring: false,
+  });
+  const nullCorr = evaluateSyntheticLeadClassification({
+    synthetic: true,
+    wsSyntheticField: "true",
+    correlationId,
+    wsCorrelationIdField: null,
+    countInCommerce: false,
+    requestLiveZohoWiring: false,
+  });
+  if (
+    !caseVariant.allowed &&
+    caseVariant.code === "NOT_CLASSIFIED_AS_SYNTHETIC" &&
+    !nullCorr.allowed &&
+    nullCorr.code === "CORRELATION_MISMATCH"
+  ) {
+    details.push(
+      "ws_synthetic=TRUE / null ws_correlation_id → NOT_CLASSIFIED_AS_SYNTHETIC + CORRELATION_MISMATCH",
+    );
+  } else {
+    passed = false;
+    details.push(
+      `Strict field edges unexpectedly case=${caseVariant.code} nullCorr=${nullCorr.code}`,
+    );
+  }
+
   details.push(
-    "ACCEPTED ≠ VERIFIED; externalEffects NONE; distinct from T-X052/T-X050",
+    "liveProviderSuccessClaimed=false liveZohoWiring=NOT_WIRED chatgptAdsAccess=ACCESS_BLOCKED ACCEPTED≠VERIFIED; externalEffects NONE; distinct from T-X052/T-X050",
   );
 
   return {

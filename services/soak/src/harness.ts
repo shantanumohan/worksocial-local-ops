@@ -1758,7 +1758,7 @@ export async function runSoakRecoveryHarness(input: {
       "T-US-015 fixture ACCEPTED via connect_claude_code_test_api_eval_only only — not live VERIFIED",
       "T-US-017 fixture ACCEPTED via connect_gemini_evaluation_eval_only only — not live VERIFIED",
       "T-US-019 fixture ACCEPTED via map_crm_forms_booking_failure_recovery only — not live VERIFIED",
-      "T-US-020 fixture ACCEPTED via synthetic_leads_classified_no_commerce_pollution only — not live VERIFIED",
+      "T-US-020 fixture ACCEPTED via synthetic_leads_classified_no_commerce_pollution only — exact ws_synthetic; LIVE_ZOHO_CLAIM_REFUSED; Ads ACCESS_BLOCKED — not live VERIFIED",
       "T-US-021 fixture ACCEPTED via connect_local_social_inbox_test_artifact only — not live VERIFIED",
       "T-US-022 fixture ACCEPTED via unsupported_destination_capabilities_respected only — not live VERIFIED",
       "T-US-023 fixture ACCEPTED via standing_autonomy_grant_control_receipts only — not live VERIFIED",

@@ -1447,9 +1447,12 @@ export {
 } from "./crm-forms-booking-map.js";
 export {
   SYNTHETIC_LEAD_CLASSIFICATION_RELATED_CASE_IDS,
+  SYNTHETIC_LEAD_LIVE_ZOHO_WIRING,
   evaluateSyntheticLeadClassification,
   type SyntheticLeadClassificationInput,
   type SyntheticLeadClassificationDecision,
+  type SyntheticLeadHonesty,
+  type SyntheticLeadLiveZohoWiring,
 } from "./synthetic-lead-classification.js";
 export {
   LocalSocialInboxChannelKind,

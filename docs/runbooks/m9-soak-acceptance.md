@@ -212,7 +212,7 @@ Suggested owner Windows flow (state off OneDrive):
 
 **T-US-019** maps only to `MAP_CRM_FORMS_BOOKING_FAILURE_RECOVERY` (CRM/forms/booking map with passing failure→recovery; environment binding, form→CRM contract, canary grant/retention, booking capability matrix, correlated journey; live Zoho NOT_WIRED; commercialExcluded; not live VERIFIED).
 
-**T-US-020** maps only to `SYNTHETIC_LEADS_CLASSIFIED_NO_COMMERCE_POLLUTION` (synthetic/canary classification; commerce pollution refused; live Zoho NOT_WIRED; distinct from T-X052/T-X050; not live VERIFIED).
+**T-US-020** maps only to `SYNTHETIC_LEADS_CLASSIFIED_NO_COMMERCE_POLLUTION` (exact ws_synthetic=true; commerce pollution refused; LIVE_ZOHO_CLAIM_REFUSED; Ads ACCESS_BLOCKED; live Zoho NOT_WIRED; distinct from T-X052/T-X050; not live VERIFIED).
 **T-US-021** maps only to `CONNECT_LOCAL_SOCIAL_INBOX_TEST_ARTIFACT` (local/social/inbox connect; account/asset IDs; auth; per-action capability matrix; destination contract; support policy; authorized test artifact; live provider NOT_WIRED; distinct from T-US-022/T-X045; not live VERIFIED).
 **T-US-022** maps only to `UNSUPPORTED_DESTINATION_CAPABILITIES_RESPECTED` (unsupported destination capabilities refused; false success claims refused; live provider NOT_WIRED; distinct from T-US-021/T-X045/T-X046; not live VERIFIED).
 **T-US-023** maps only to `STANDING_AUTONOMY_GRANT_CONTROL_RECEIPTS` (owner-signed standing autonomy; policy test matrix; pause/stop-writes/pause-replies receipts; live NOT_WIRED; distinct from T-US-024/T-US-060; not live VERIFIED).

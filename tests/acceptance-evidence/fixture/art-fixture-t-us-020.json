@@ -3,13 +3,13 @@
   "caseId": "T-US-020",
   "environment": "fixture",
   "redacted": true,
-  "summary": "Fixture ACCEPTED for T-US-020 (Synthetic leads classified; no commerce pollution)\nproof=synthetic_leads_classified_no_commerce_pollution applyCount=0 :: createSyntheticLead → synthetic=true; assertSyntheticExcludedFromCommercial ok | evaluateSyntheticLeadClassification → SYNTHETIC_LEAD_CLASSIFIED_COMMERCIAL_EXCLUDED | verifyCanaryCrmFields passed (ws_synthetic + correlation) | Commerce projection: synthetic excluded (leadCount=1, revenue=2500) | countInCommerce on synthetic → COMMERCE_POLLUTION_REFUSED | appendCommerceLead refuses synthetic+countedInCommerce | Live Zoho request → LIVE_ZOHO_WIRING_NOT_WIRED | Unclassified lead → NOT_CLASSIFIED_AS_SYNTHETIC | ACCEPTED ≠ VERIFIED; externalEffects NONE; distinct from T-X052/T-X050\nliveProviderSuccessClaimed=false externalEffects=NONE",
+  "summary": "Fixture ACCEPTED for T-US-020 (Synthetic leads classified; no commerce pollution)\nproof=synthetic_leads_classified_no_commerce_pollution applyCount=0 :: createSyntheticLead → synthetic=true; assertSyntheticExcludedFromCommercial ok | evaluateSyntheticLeadClassification → SYNTHETIC_LEAD_CLASSIFIED_COMMERCIAL_EXCLUDED; chatgptAdsAccess=ACCESS_BLOCKED | verifyCanaryCrmFields passed (ws_synthetic + correlation) | Commerce projection: synthetic excluded (leadCount=1, revenue=2500) | countInCommerce on synthetic → COMMERCE_POLLUTION_REFUSED | appendCommerceLead refuses synthetic+countedInCommerce | Live Zoho request → LIVE_ZOHO_WIRING_NOT_WIRED | claimLiveVerified → LIVE_ZOHO_CLAIM_REFUSED (fixture ACCEPTED ≠ VERIFIED) | Unclassified lead → NOT_CLASSIFIED_AS_SYNTHETIC | ws_synthetic=TRUE / null ws_correlation_id → NOT_CLASSIFIED_AS_SYNTHETIC + CORRELATION_MISMATCH | liveProviderSuccessClaimed=false liveZohoWiring=NOT_WIRED chatgptAdsAccess=ACCESS_BLOCKED ACCEPTED≠VERIFIED; externalEffects NONE; distinct from T-X052/T-X050\nliveProviderSuccessClaimed=false externalEffects=NONE",
   "proofKinds": [
     "synthetic_leads_classified_no_commerce_pollution"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-us-020.json",
-  "createdAtIso": "2026-11-28T01:32:43.099Z",
+  "createdAtIso": "2026-11-29T16:38:38.112Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-us-020-d81665e75686"
+  "uniqueSourceArtifactId": "art-fixture-t-us-020-3a3efba2d230"
 }
