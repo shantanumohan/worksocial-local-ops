@@ -1,64 +1,10 @@
-/** Minimal honest login + authority + mapping + roles console HTML (R1-02–R1-04). No React routes yet. */
+/** Minimal honest login + authority + mapping + roles console HTML (R1-02–R1-04). No React routes yet. Shared layout: apps/console/src/layout.ts (UX/UI 6-cycle). */
 
+import { consoleNavHtml, loginPageHtml } from "./layout.js";
+
+/** Cycle 1 UX: brand-first login with skip-link, aria-live, shared shell. */
 export function loginPage(apiOrigin: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>WorkSocial Local Console — Login</title>
-  <style>
-    :root { --ink:#1b2a22; --bg:#eef3ef; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
-    body { margin:0; font-family: "IBM Plex Sans", "Segoe UI", sans-serif; background:
-      radial-gradient(circle at 10% 10%, #d9e7de, transparent 40%),
-      linear-gradient(160deg, #e8efe9, #f7f4ee); color:var(--ink); min-height:100vh; }
-    main { max-width:420px; margin:12vh auto; padding:2rem; background:var(--panel);
-      border:1px solid #c9d6cc; box-shadow:0 12px 40px rgba(27,42,34,.08); }
-    h1 { font-family:"IBM Plex Serif", Georgia, serif; font-size:1.6rem; margin:0 0 .4rem; }
-    p { line-height:1.5; color:#405248; }
-    label { display:block; font-size:.85rem; margin:.9rem 0 .25rem; }
-    input { width:100%; box-sizing:border-box; padding:.55rem .65rem; border:1px solid #b7c5bb; }
-    button { margin-top:1.1rem; background:var(--accent); color:#fff; border:0; padding:.65rem 1rem; cursor:pointer; }
-    .note { margin-top:1rem; font-size:.8rem; color:var(--warn); }
-    .err { color:#8b1e1e; font-size:.9rem; min-height:1.2em; }
-  </style>
-</head>
-<body>
-<main>
-  <h1>WorkSocial</h1>
-  <p>Local console login. Single-owner host session — no cloud IdP in R1-02.</p>
-  <form id="login">
-    <label for="username">Username</label>
-    <input id="username" name="username" autocomplete="username" value="owner" required />
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required />
-    <div class="err" id="err"></div>
-    <button type="submit">Sign in</button>
-  </form>
-  <p class="note">Default local password is documented in README (<code>local-owner-change-me</code>) unless <code>WORKSOCIAL_OWNER_PASSWORD</code> is set. This login does not connect any provider.</p>
-</main>
-<script>
-  const API = ${JSON.stringify(apiOrigin)};
-  document.getElementById('login').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const username = document.getElementById('username').value;
-    const password = document.getElementById('password').value;
-    const res = await fetch(API + '/auth/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'origin': window.location.origin },
-      credentials: 'include',
-      body: JSON.stringify({ username, password })
-    });
-    if (!res.ok) {
-      document.getElementById('err').textContent = 'Login failed';
-      return;
-    }
-    const data = await res.json();
-    sessionStorage.setItem('ws_csrf', data.csrfToken);
-    location.href = '/activation';
-  });
-</script>
-</body>
-</html>`;
+  return loginPageHtml(apiOrigin);
 }
 
 export function authorityPage(apiOrigin: string): string {
@@ -66,6 +12,7 @@ export function authorityPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Authority</title>
   <style>
     :root { --ink:#1b2a22; --bg:#eef3ef; --panel:#fff; --accent:#2f6b4f; --stop:#8b1e1e; }
@@ -83,15 +30,25 @@ export function authorityPage(apiOrigin: string): string {
     th, td { text-align:left; padding:.35rem .25rem; border-bottom:1px solid #e0e7e2; }
     .muted { color:#516258; font-size:.85rem; }
     .pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Owner controls</h2>
     <p class="muted">Stop switch is enforced by the action gateway before every external effect.</p>
@@ -105,7 +62,7 @@ export function authorityPage(apiOrigin: string): string {
   </section>
   <section>
     <h2>Provider status (honest labels)</h2>
-    <p class="muted">connected ≠ authorized ≠ verified. Adapters are NOT_WIRED/FIXTURE in R1-03 — expect Not connected unless fixture-bound.</p>
+    <p class="muted">Honest labels: <strong>connected ≠ authorized ≠ verified</strong>. Adapters are NOT_WIRED/FIXTURE — expect Not connected unless fixture-bound. Fixture UI never upgrades to live VERIFIED.</p>
     <table>
       <thead><tr><th>Provider</th><th>Connected</th><th>Authorized</th><th>Verified</th></tr></thead>
       <tbody id="providers"></tbody>
@@ -175,6 +132,7 @@ export function mappingPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Production mapping</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -193,15 +151,25 @@ export function mappingPage(apiOrigin: string): string {
     .pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; margin:.1rem; }
     .warn { color:var(--warn); }
     pre { white-space:pre-wrap; font-size:.8rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Production mapping (R1-03)</h2>
     <p class="muted">Site/CMS/repo bindings, forms, booking and CRM ownership. Pilot writes need mapped ownership <em>and</em> prior read evidence.</p>
@@ -316,6 +284,7 @@ export function rolesPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Roles</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -334,15 +303,25 @@ export function rolesPage(apiOrigin: string): string {
     .pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; margin:.1rem; }
     .warn { color:var(--warn); }
     pre { white-space:pre-wrap; font-size:.8rem; max-height:280px; overflow:auto; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Thirty-role Claude runtime (R1-04)</h2>
     <p class="muted">A01–A30 role contracts with bounded fixture evaluations. Reasoning proposes; gateway authorizes.</p>
@@ -471,6 +450,7 @@ export function monitoringPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Monitoring</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -489,15 +469,25 @@ export function monitoringPage(apiOrigin: string): string {
     .warn { color:var(--warn); }
     .pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; }
     pre { white-space:pre-wrap; font-size:.8rem; max-height:320px; overflow:auto; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Monitoring and lead capture (R1-05 + M5)</h2>
     <p class="muted">HTTP/DOM probes, form→CRM canaries, and M5 journeys: browser → verify → cleanup. Synthetic leads never enter commercial totals.</p>
@@ -689,6 +679,7 @@ export function learningPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Learning</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -707,15 +698,25 @@ export function learningPage(apiOrigin: string): string {
     .warn { color:var(--warn); font-size:.85rem; }
     .pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; }
     pre { white-space:pre-wrap; font-size:.8rem; background:#f4f7f5; padding:.75rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Multi-model learning (local OSS)</h2>
     <p class="muted">Learns from verified SUCCESS/FAILURE outcomes. Proposals only — cannot expand grants, spend, CRM write, or publish authority.</p>
@@ -819,6 +820,7 @@ export function knowledgePage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Knowledge</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -839,15 +841,25 @@ export function knowledgePage(apiOrigin: string): string {
     pre { white-space:pre-wrap; font-size:.8rem; max-height:280px; overflow:auto; }
     input, select, textarea { width:100%; box-sizing:border-box; padding:.45rem .55rem; border:1px solid #b7c5bb; margin:.25rem 0 .6rem; }
     label { font-size:.85rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Knowledge and demand (R1-06)</h2>
     <p class="muted">Fact registry, instruction ingestion, trends/FAQ/rank signals with honest <strong>SUPPORTED / UNKNOWN / HYPOTHESIS</strong> labels.</p>
@@ -1005,6 +1017,7 @@ export function seoPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — SEO &amp; search</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -1025,15 +1038,25 @@ export function seoPage(apiOrigin: string): string {
     pre { white-space:pre-wrap; font-size:.8rem; max-height:280px; overflow:auto; }
     input, select { width:100%; box-sizing:border-box; padding:.45rem .55rem; border:1px solid #b7c5bb; margin:.25rem 0 .6rem; }
     label { font-size:.85rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>SEO and search (R1-07)</h2>
     <p class="muted">Page audits, SEO proposals, schema validation, fixture semantic search, gateway-gated pilot page release.</p>
@@ -1249,6 +1272,7 @@ export function contentPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Content &amp; distribution</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -1269,15 +1293,25 @@ export function contentPage(apiOrigin: string): string {
     pre { white-space:pre-wrap; font-size:.8rem; max-height:280px; overflow:auto; }
     input { width:100%; box-sizing:border-box; padding:.45rem .55rem; border:1px solid #b7c5bb; margin:.25rem 0 .6rem; }
     label { font-size:.85rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Content and distribution (M6 / R1-08)</h2>
     <p class="muted">Versioned canonical authoring, claim/source QA, A25 review binding, owned-site + GBP + LinkedIn fixture distribute with per-destination verification.</p>
@@ -1709,6 +1743,7 @@ export function inboxPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Inbox &amp; after-hours (M7)</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; --stop:#8b1e1e; --line:#c9d6cc; }
@@ -1744,15 +1779,25 @@ export function inboxPage(apiOrigin: string): string {
     .timeline li.outbound { border-left-color:#2f6b4f; }
     .timeline li.ownership_takeover, .timeline li.draft_invalidated { border-left-color:#8b1e1e; }
     .timeline .kind { font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; color:#516258; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Inbox and after-hours (M7 / NEXT-18)</h2>
     <p class="muted">Fixture webhook intake, SUPPORTED-fact replies (draft → queued → sent → delivered), CRM lead coalesce, ownership versioning, human takeover.</p>
@@ -2088,6 +2133,7 @@ export function repairPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Bounded repair</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; --stop:#8b1e1e; }
@@ -2108,15 +2154,25 @@ export function repairPage(apiOrigin: string): string {
     pre { white-space:pre-wrap; font-size:.8rem; max-height:280px; overflow:auto; }
     input { width:100%; box-sizing:border-box; padding:.45rem .55rem; border:1px solid #b7c5bb; margin:.25rem 0 .6rem; }
     label { font-size:.85rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/roles">Roles</a> · <a href="/mapping">Production mapping</a> · <a href="/monitoring">Monitoring</a> · <a href="/knowledge">Knowledge</a> · <a href="/seo">SEO &amp; search</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/content">Content</a> · <a href="/inbox">Inbox</a> · <a href="/repair">Repair</a> · <a href="/learning">Learning</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Bounded repair and release (R1-10)</h2>
     <p class="muted">Injected fixture defect → proposal → independent review → gateway release → canary verify.</p>
@@ -2269,6 +2325,7 @@ export function analysisPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Analysis</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2280,15 +2337,25 @@ export function analysisPage(apiOrigin: string): string {
     .muted { color:#405248; } .warn { color:var(--warn); }
     button { background:var(--accent); color:#fff; border:0; padding:.5rem .85rem; cursor:pointer; margin-right:.4rem; margin-bottom:.35rem; }
     pre { background:#f3f6f3; padding:.75rem; overflow:auto; font-size:.8rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/seo">SEO</a> · <a href="/analysis">Analysis</a> · <a href="/paid">Paid media</a> · <a href="/eval">Eval</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Measurement / analysis (M8 + AA-19)</h2>
     <p class="muted">GSC/GA4 fixture read path plus saved hypotheses / redacted decision briefs. <strong>FIXTURE ≠ SANDBOX ≠ LIVE</strong>. No invented live KPIs.</p>
@@ -2357,6 +2424,7 @@ export function paidPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Paid media proposals</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2368,15 +2436,25 @@ export function paidPage(apiOrigin: string): string {
     .muted { color:#405248; } .warn { color:var(--warn); }
     button { background:var(--accent); color:#fff; border:0; padding:.5rem .85rem; cursor:pointer; margin-right:.4rem; margin-bottom:.35rem; }
     pre { background:#f3f6f3; padding:.75rem; overflow:auto; font-size:.8rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/analysis">Analysis</a> · <a href="/paid">Paid media</a> · <a href="/eval">Eval</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Paid-media recommendations (AA-19 / F16)</h2>
     <p class="muted">Fixture Google Ads Analyze-only proposals with financial diffs. Approve/decline records a decision — <strong>no live spend mutations</strong>.</p>
@@ -2459,6 +2537,7 @@ export function recoveryPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Recovery evidence</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2473,15 +2552,25 @@ export function recoveryPage(apiOrigin: string): string {
     .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; }
     .stat { background:#f3f6f3; padding:.75rem; border:1px solid #d5e0d7; }
     .stat strong { display:block; font-size:1.2rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/connections">Connections</a> · <a href="/recovery">Recovery</a> · <a href="/soak">Soak</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Recover / outage evidence (F24 · WP10)</h2>
     <p class="muted">Inspect host/provider outage and queued work. Separate <strong>STALE_OBSERVATION</strong>, <strong>ACTIVE_INCIDENT</strong>, and <strong>UNKNOWN_REMOTE_OUTCOME</strong>.</p>
@@ -2567,6 +2656,7 @@ export function credentialsPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Credential rotation / offboarding</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2581,15 +2671,25 @@ export function credentialsPage(apiOrigin: string): string {
     pre { background:#f3f6f3; padding:.75rem; overflow:auto; font-size:.8rem; }
     .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:.75rem; }
     .stat strong { display:block; font-size:1.2rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/connections">Connections</a> · <a href="/credentials">Credentials</a> · <a href="/recovery">Recovery</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Credential revoke / rotate / rebind / offboard (F24 · WP10)</h2>
     <p class="muted">Local honesty: mark revoked, deny leases/effects, cancel eligible queued work, retain audit. Different-account tokens require <strong>explicit rebind</strong> (T-X029) — never a silent refresh. Rotation/rebind records never export secrets.</p>
@@ -2727,6 +2827,7 @@ export function soakPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Soak / acceptance evidence</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2738,19 +2839,29 @@ export function soakPage(apiOrigin: string): string {
     .muted { color:#405248; } .warn { color:var(--warn); }
     button { background:var(--accent); color:#fff; border:0; padding:.5rem .85rem; cursor:pointer; margin-right:.4rem; }
     pre { background:#f3f6f3; padding:.75rem; overflow:auto; font-size:.8rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/eval">Eval</a> · <a href="/soak">Soak</a> · <a href="/evidence">Evidence</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>R1 soak / acceptance evidence (M9)</h2>
-    <p class="muted">Fixture crash-restart, no-duplicate-effects, job continuity, reconcile, backup/omit-receipt, and explicit-account-rebind proofs. Redacted ACCEPTED for T-X014 / T-X020 / T-US-048 / T-X029 / T-X066 (complete proof sets). Never silently VERIFIED for live.</p>
-    <p class="warn" id="temporal-warn">Live CMS/GSC/GA4/Zoho remain NOT_WIRED. Checking Temporal… ChatGPT Ads access-blocked. 72h pilot gate uses server-recorded start/heartbeat/end only — client claim dates rejected; short runs stay NOT_MET. Not R1-complete. Never silently VERIFIED for live.</p>
+    <p class="muted">Fixture crash-restart, no-duplicate-effects, job continuity, reconcile, backup/omit-receipt, and explicit-account-rebind proofs. Redacted ACCEPTED for T-X014 / T-X020 / T-US-048 / T-X029 / T-X066 (complete proof sets). <strong>ACCEPTED ≠ VERIFIED</strong> — never silently VERIFIED for live.</p>
+    <p class="warn" id="temporal-warn" role="status">Live CMS/GSC/GA4/Zoho remain NOT_WIRED. Checking Temporal… ChatGPT Ads access-blocked. 72h pilot gate uses server-recorded start/heartbeat/end only — client claim dates rejected; short runs stay NOT_MET. Not R1-complete. Never silently VERIFIED for live.</p>
     <button id="btn-pilot-start" type="button">Pilot start (server clock)</button>
     <button id="btn-pilot-hb" type="button">Pilot heartbeat</button>
     <button id="btn-run" type="button">Run fixture soak</button>
@@ -2832,6 +2943,7 @@ export function evalPage(apiOrigin: string): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WorkSocial — Evaluation lab</title>
   <style>
     :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; }
@@ -2843,15 +2955,25 @@ export function evalPage(apiOrigin: string): string {
     .muted { color:#405248; } .warn { color:var(--warn); }
     button { background:var(--accent); color:#fff; border:0; padding:.5rem .85rem; cursor:pointer; margin-right:.4rem; }
     pre { background:#f3f6f3; padding:.75rem; overflow:auto; font-size:.8rem; }
+
+    .skip-link { position:absolute; left:-999px; top:auto; width:1px; height:1px; overflow:hidden; }
+    .skip-link:focus { left:1rem; top:1rem; width:auto; height:auto; padding:.4rem .7rem; background:#fff; border:1px solid #c9d6cc; z-index:20; }
+    a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid #2f6b4f; outline-offset:2px; }
+    .brand { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:clamp(1.55rem, 3vw, 1.9rem); letter-spacing:-0.02em; }
+    nav.console-nav { display:flex; flex-wrap:wrap; gap:.35rem .75rem; align-items:center; font-size:.85rem; color:#516258; }
+    nav.console-nav a { color:#1b2a22; text-decoration:none; border-bottom:1px solid transparent; }
+    nav.console-nav a:hover { border-bottom-color:#2f6b4f; }
+    nav.console-nav .sep { opacity:.45; }
+    @media (max-width:640px) { header { padding:1rem; } main { padding:1rem; } .brand { font-size:1.45rem; } }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
-  <p class="muted" id="who">Checking session…</p>
-  <p class="muted"><a href="/seo">SEO</a> · <a href="/analysis">Analysis</a> · <a href="/eval">Eval</a> · <a href="/authority">Authority</a></p>
+  <h1 class="brand">WorkSocial</h1>
+  ${consoleNavHtml()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Evaluation lab (AA-20 / M8 EVAL_ONLY)</h2>
     <p class="muted">Claude / Gemini fixture adjudication. Separate eval budget. No publish / CRM / customer-message tools. Learning cannot expand effects.</p>
