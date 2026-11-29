@@ -1,93 +1,34 @@
-/** M4 owner staging console surfaces — safe text rendering, no desired→observed verify cheat. */
+/** M4 owner staging console surfaces — safe text rendering, no desired→observed verify cheat.
+ * Cycle 4 cleanup: shared layout CSS/nav/boot from layout.ts (no duplicated shell).
+ */
 
-const SHARED_CSS = `
-:root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; --stop:#8b1e1e; --ok:#1f6b45; }
-body { margin:0; font-family:"IBM Plex Sans","Segoe UI",sans-serif; background:
-  radial-gradient(circle at 12% 0%, #d9e7de, transparent 42%),
-  linear-gradient(180deg,#e7efe9,#f6f3ec); color:var(--ink); }
-header { padding:1.25rem 1.5rem; border-bottom:1px solid #c9d6cc; background:rgba(255,255,255,.72); }
-h1 { font-family:"IBM Plex Serif",Georgia,serif; margin:0; font-size:1.45rem; }
-main { max-width:980px; margin:0 auto; padding:1.5rem; display:grid; gap:1rem; }
-section { background:var(--panel); border:1px solid #c9d6cc; padding:1rem 1.1rem; }
-h2 { margin:.2rem 0 .6rem; font-size:1.05rem; }
-.row { display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; }
-button { background:var(--accent); color:#fff; border:0; padding:.5rem .85rem; cursor:pointer; }
-button.secondary { background:#405248; }
-button.danger { background:var(--stop); }
-table { width:100%; border-collapse:collapse; font-size:.9rem; }
-th, td { text-align:left; padding:.4rem .3rem; border-bottom:1px solid #e0e7e2; vertical-align:top; }
-.muted { color:#516258; font-size:.85rem; }
-.warn { color:var(--warn); }
-.ok { color:var(--ok); }
-.pill { display:inline-block; padding:.15rem .45rem; border:1px solid #b7c5bb; font-size:.75rem; }
-nav a { margin-right:.65rem; }
-input, select { width:100%; box-sizing:border-box; padding:.45rem .55rem; border:1px solid #b7c5bb; margin:.25rem 0 .6rem; }
-label { font-size:.85rem; }
-`;
+import {
+  CONSOLE_SHARED_CSS,
+  consoleApiBootScript,
+  consoleNavHtml,
+} from "./layout.js";
+
+const SHARED_CSS = CONSOLE_SHARED_CSS;
 
 function ownerNav(): string {
-  return `<p class="muted" id="who">Checking session…</p>
-  <nav class="muted">
-    <a href="/activation">Activation</a>
-    <a href="/connections">Connections</a>
-    <a href="/sites">Sites</a>
-    <a href="/missions">Missions</a>
-    <a href="/review">Review desk</a>
-    <a href="/evidence">Evidence</a>
-    ·
-    <a href="/authority">Authority</a>
-    <a href="/seo">SEO</a>
-    <a href="/mapping">Mapping</a>
-    <a href="/roles">Roles</a>
-  </nav>`;
+  return consoleNavHtml();
 }
 
 function apiBootScript(apiOrigin: string): string {
-  return `
-  const API = ${JSON.stringify(apiOrigin)};
-  async function api(path, opts = {}) {
-    const headers = Object.assign({ origin: window.location.origin }, opts.headers || {});
-    const csrf = sessionStorage.getItem('ws_csrf');
-    if (opts.method && opts.method !== 'GET' && csrf) headers['x-csrf-token'] = csrf;
-    return fetch(API + path, Object.assign({}, opts, { headers, credentials: 'include' }));
-  }
-  function textCell(tr, value) {
-    const td = document.createElement('td');
-    td.textContent = value == null ? '' : String(value);
-    tr.appendChild(td);
-    return td;
-  }
-  function pillCell(tr, value) {
-    const td = document.createElement('td');
-    const pill = document.createElement('span');
-    pill.className = 'pill';
-    pill.textContent = value == null ? '' : String(value);
-    td.appendChild(pill);
-    tr.appendChild(td);
-    return td;
-  }
-  async function ensureSession() {
-    const session = await api('/auth/session');
-    if (!session.ok) { location.href = '/login'; return null; }
-    const s = await session.json();
-    sessionStorage.setItem('ws_csrf', s.csrfToken);
-    const who = document.getElementById('who');
-    if (who) who.textContent = s.username + ' · ' + s.role + ' · local session';
-    return s;
-  }
-`;
+  return consoleApiBootScript(apiOrigin);
 }
 
 export function activationPage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Activation</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Activation</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Activation guide</h2>
     <p class="muted">First-time owner path: trusted workspace → connections → pilot site → read-and-draft. Fixture connections are honest — not live providers.</p>
@@ -184,13 +125,14 @@ ${apiBootScript(apiOrigin)}
 export function connectionsPage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Connections</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Connections</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Connections</h2>
     <p class="muted">Connected ≠ authorized ≠ verified. Write readiness is separate. GSC/GA4 default to FIXTURE unless credentials exist.</p>
@@ -255,13 +197,14 @@ ${apiBootScript(apiOrigin)}
 export function sitesPage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Sites</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Sites</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Sites</h2>
     <p class="muted">Register the pilot site and page. Staging CMS simulator binds automatically for fixture environments.</p>
@@ -374,13 +317,14 @@ ${apiBootScript(apiOrigin)}
 export function missionsPage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Missions</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Missions</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Missions</h2>
     <p class="muted">Owner-safe mission cards. Create a pilot staging improvement after a site exists.</p>
@@ -507,13 +451,14 @@ ${apiBootScript(apiOrigin)}
 export function reviewDeskPage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Review desk</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Review desk</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Review desk</h2>
     <p class="muted">May this exact staging revision proceed? Approve exact fields, then apply and verify with independent read-back — never by copying desired→observed in the browser.</p>
@@ -621,13 +566,14 @@ ${apiBootScript(apiOrigin)}
 export function evidencePage(apiOrigin: string): string {
   return `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8" /><title>WorkSocial — Evidence</title><style>${SHARED_CSS}</style></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>WorkSocial — Evidence</title><style>${SHARED_CSS}</style></head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <h1>WorkSocial</h1>
+  <h1 class="brand">WorkSocial</h1>
   ${ownerNav()}
 </header>
-<main>
+<main id="main">
   <section>
     <h2>Evidence and changes</h2>
     <p class="muted">Page snapshots, deterministic checks, GSC/GA4 observations, staging apply, and independent read-back. Measurement mode is labeled FIXTURE or LIVE.</p>
