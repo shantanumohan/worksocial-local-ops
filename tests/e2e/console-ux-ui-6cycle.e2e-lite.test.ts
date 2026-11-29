@@ -16,6 +16,7 @@ import {
   FIXTURE_DOM_TARGETS,
   runDomJourneyProbe,
 } from "@worksocial/probes";
+import { activationPage, loginPage } from "@worksocial/console";
 
 describe("e2e-lite: console UX/UI 6-cycle fixture journeys", () => {
   it("login fixture has brand, skip-link, viewport, aria-live (cycle 1+5)", () => {
@@ -60,5 +61,20 @@ describe("e2e-lite: console UX/UI 6-cycle fixture journeys", () => {
       nowIso: "2026-11-29T16:00:00.000Z",
     });
     expect(live.verdict).toBe(ProbeVerdict.NOT_WIRED);
+  });
+
+  it("login → activation critical-path markers (rendered pages)", () => {
+    const loginHtml = loginPage("http://fixture.local");
+    const activationHtml = activationPage("http://fixture.local");
+    const loginEval = evaluateDomJourneyFixture({
+      html: loginHtml,
+      steps: FIXTURE_CONSOLE_LOGIN_JOURNEY_STEPS,
+    });
+    expect(loginEval.verdict).toBe(ProbeVerdict.SUCCESS);
+    expect(loginHtml).toContain("location.href = '/activation'");
+    expect(activationHtml).toContain("Start activation");
+    expect(activationHtml).toContain("Progress");
+    expect(activationHtml).toContain('href="/credentials"');
+    expect(activationHtml).toContain('name="viewport"');
   });
 });

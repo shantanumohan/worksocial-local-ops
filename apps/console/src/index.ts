@@ -14,6 +14,9 @@ export {
   recoveryPage,
   credentialsPage,
   soakPage,
+  analysisPage,
+  paidPage,
+  evalPage,
 } from "./pages.js";
 export {
   CONSOLE_SHARED_CSS,

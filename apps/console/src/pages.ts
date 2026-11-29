@@ -94,13 +94,20 @@ export function authorityPage(apiOrigin: string): string {
     document.getElementById('mode').textContent = state.operatingMode;
     document.getElementById('stop').textContent = state.outboundStopped ? 'STOPPED' : 'allowed';
     const tbody = document.getElementById('providers');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     for (const p of state.providerStatuses) {
       const tr = document.createElement('tr');
-      tr.innerHTML = '<td>' + p.providerId + '</td>' +
-        '<td><span class="pill">' + p.labels.connected + '</span></td>' +
-        '<td><span class="pill">' + p.labels.authorized + '</span></td>' +
-        '<td><span class="pill">' + p.labels.verified + '</span></td>';
+      const tdId = document.createElement('td');
+      tdId.textContent = String(p.providerId || '');
+      tr.appendChild(tdId);
+      for (const label of [p.labels.connected, p.labels.authorized, p.labels.verified]) {
+        const td = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = String(label || '');
+        td.appendChild(pill);
+        tr.appendChild(td);
+      }
       tbody.appendChild(tr);
     }
     document.getElementById('grants').textContent = JSON.stringify({
@@ -220,26 +227,68 @@ export function mappingPage(apiOrigin: string): string {
     if (!stateRes.ok) { location.href = '/login'; return; }
     const state = await stateRes.json();
     const tbody = document.getElementById('bindings');
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     const bindings = state.mapping.bindings || [];
     if (!bindings.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No bindings yet. Seed the fixture pilot to start.</td></tr>';
+      const empty = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 5;
+      td.className = 'muted';
+      td.textContent = 'No bindings yet. Seed the fixture pilot to start.';
+      empty.appendChild(td);
+      tbody.appendChild(empty);
     }
     for (const b of bindings) {
       const status = (state.bindingStatuses || []).find(x => x.providerId.endsWith(':' + b.bindingId)) || {};
       const tr = document.createElement('tr');
-      tr.innerHTML = '<td>' + b.displayName + ' <span class="pill">' + b.kind + '</span><br><span class="muted">' + b.resourceRef + '</span></td>' +
-        '<td><span class="pill">' + (status.labels ? status.labels.connected : b.connectionState) + '</span></td>' +
-        '<td><span class="pill">' + (status.labels ? status.labels.authorized : b.writeReadiness) + '</span></td>' +
-        '<td><span class="pill">' + (status.labels ? status.labels.verified : b.verificationState) + '</span></td>' +
-        '<td>' + (b.ownershipProven ? 'proven (read)' : 'unproven') + '</td>';
+      const tdName = document.createElement('td');
+      tdName.appendChild(document.createTextNode(String(b.displayName || '') + ' '));
+      const kindPill = document.createElement('span');
+      kindPill.className = 'pill';
+      kindPill.textContent = String(b.kind || '');
+      tdName.appendChild(kindPill);
+      tdName.appendChild(document.createElement('br'));
+      const ref = document.createElement('span');
+      ref.className = 'muted';
+      ref.textContent = String(b.resourceRef || '');
+      tdName.appendChild(ref);
+      tr.appendChild(tdName);
+      // Honest labels: connected ≠ authorized ≠ verified. Never fall back authorized→writeReadiness.
+      const connected = status.labels ? status.labels.connected : (b.connectionState || 'unknown');
+      const authorized = status.labels ? status.labels.authorized : 'unknown';
+      const verified = status.labels ? status.labels.verified : (b.verificationState || 'unknown');
+      for (const value of [connected, authorized, verified]) {
+        const td = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = String(value);
+        td.appendChild(pill);
+        tr.appendChild(td);
+      }
+      const tdOwn = document.createElement('td');
+      tdOwn.textContent = b.ownershipProven ? 'proven (read)' : 'unproven';
+      tr.appendChild(tdOwn);
       tbody.appendChild(tr);
     }
     const adapters = document.getElementById('adapters');
-    adapters.innerHTML = '';
+    adapters.replaceChildren();
     for (const a of state.adapters || []) {
       const tr = document.createElement('tr');
-      tr.innerHTML = '<td>' + a.adapterId + '</td><td>' + a.providerId + '</td><td><span class="pill">' + a.status + '</span></td><td class="muted">' + a.notes + '</td>';
+      for (const value of [a.adapterId, a.providerId]) {
+        const td = document.createElement('td');
+        td.textContent = String(value || '');
+        tr.appendChild(td);
+      }
+      const tdStatus = document.createElement('td');
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = String(a.status || '');
+      tdStatus.appendChild(pill);
+      tr.appendChild(tdStatus);
+      const tdNotes = document.createElement('td');
+      tdNotes.className = 'muted';
+      tdNotes.textContent = String(a.notes || '');
+      tr.appendChild(tdNotes);
       adapters.appendChild(tr);
     }
     if ((state.mapping.writePaths || []).length) {
@@ -2243,8 +2292,18 @@ export function repairPage(apiOrigin: string): string {
       ['Verified', status.verifiedCount],
       ['Catalog case IDs', (status.acceptanceCaseIds || []).join(', ')],
     ];
-    document.getElementById('status-rows').innerHTML = rows.map(([k,v]) =>
-      '<tr><td>'+k+'</td><td>'+v+'</td></tr>').join('');
+    const statusRows = document.getElementById('status-rows');
+    statusRows.replaceChildren();
+    for (const [k, v] of rows) {
+      const tr = document.createElement('tr');
+      const tdK = document.createElement('td');
+      tdK.textContent = String(k);
+      const tdV = document.createElement('td');
+      tdV.textContent = String(v);
+      tr.appendChild(tdK);
+      tr.appendChild(tdV);
+      statusRows.appendChild(tr);
+    }
     document.getElementById('note').textContent = status.honestNote || '';
     if (proposals[0]) document.getElementById('prop-id').value = proposals[0].proposalId;
     document.getElementById('ledger').textContent = JSON.stringify({
@@ -2408,8 +2467,44 @@ export function analysisPage(apiOrigin: string): string {
     document.getElementById('out').textContent = JSON.stringify(body, null, 2);
   };
   document.getElementById('btn-seed-hyp').onclick = async () => {
-    const seed = await api('/paid/seed', { method:'POST', headers:{'content-type':'application/json'}, body:'{}' });
-    document.getElementById('out').textContent = JSON.stringify(await seed.json(), null, 2);
+    // Must hit analysis endpoints — never the paid-media seed route (wrong control label bug).
+    const defRes = await api('/analysis/save-definition', { method:'POST', headers:{'content-type':'application/json'}, body:'{}' });
+    const defBody = await defRes.json();
+    const definitionId = defBody.definition && defBody.definition.definitionId;
+    if (!definitionId) {
+      document.getElementById('note').textContent = 'Definition seed failed';
+      document.getElementById('out').textContent = JSON.stringify(defBody, null, 2);
+      return;
+    }
+    const hypRes = await api('/analysis/save-hypothesis', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({
+        definitionId,
+        statement: 'Fixture: homepage CTA lift must not invent live KPIs',
+        primaryOutcome: 'fixture bookings inquiry rate',
+        baseline: 'prior_14d fixture',
+        comparison: 'current_14d fixture',
+        observationWindowDays: 14
+      })
+    });
+    const hypBody = await hypRes.json();
+    const hypothesisId = hypBody.hypothesis && hypBody.hypothesis.hypothesisId;
+    const briefRes = await api('/analysis/save-brief', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({
+        definitionId,
+        hypothesisId: hypothesisId || null,
+        title: 'Fixture decision brief',
+        summary: 'Redacted fixture brief. FIXTURE ≠ LIVE. No invented KPIs.',
+        sourceCaveats: ['FIXTURE only', 'Live GSC/GA4 NOT_WIRED'],
+        proposedActions: ['Keep Analyze-only', 'Do not claim VERIFIED']
+      })
+    });
+    const briefBody = await briefRes.json();
+    document.getElementById('note').textContent = hypBody.ok === false
+      ? ('Hypothesis refused: ' + ((hypBody.reasons || []).join('; ') || hypBody.error || 'failed'))
+      : 'Fixture hypothesis + brief saved. External effects NONE. Not paid-media seed.';
+    document.getElementById('out').textContent = JSON.stringify({ definition: defBody, hypothesis: hypBody, brief: briefBody }, null, 2);
     refresh();
   };
   document.getElementById('btn-refresh').onclick = () => refresh();
@@ -2870,8 +2965,11 @@ export function soakPage(apiOrigin: string): string {
     <p class="muted" id="note"></p>
   </section>
   <section>
-    <h2>Status</h2>
-    <pre id="status">Loading…</pre>
+    <h2>Status summary</h2>
+    <table>
+      <tbody id="status-summary"><tr><td class="muted" colspan="2">Loading…</td></tr></tbody>
+    </table>
+    <pre id="status" class="muted">Loading…</pre>
   </section>
   <section>
     <h2>Output</h2>
@@ -2905,7 +3003,29 @@ export function soakPage(apiOrigin: string): string {
       clusterTemporal +
       '. ChatGPT Ads access-blocked. 72h pilot gate uses server-recorded start/heartbeat/end only — client claim dates rejected; short runs stay NOT_MET. Not R1-complete. Never silently VERIFIED for live.';
     const res = await api('/soak/status');
-    document.getElementById('status').textContent = JSON.stringify(await res.json(), null, 2);
+    const body = await res.json();
+    const summary = document.getElementById('status-summary');
+    summary.replaceChildren();
+    const rows = [
+      ['Pilot gate', (body.pilotGate && body.pilotGate.status) || body.pilotGateStatus || '—'],
+      ['Temporal', clusterTemporal],
+      ['Live CMS', (body.liveWiring && body.liveWiring.cms) || 'NOT_WIRED'],
+      ['R1-complete claimed', String(body.r1CompleteClaimed === true)],
+      ['Latest run', (body.latestRun && body.latestRun.runId) || body.latestRunId || 'none'],
+      ['Accepted cases', String((body.acceptedCount != null) ? body.acceptedCount : ((body.acceptedCases || []).length || '—'))],
+      ['Honesty', 'ACCEPTED ≠ VERIFIED · never silently VERIFIED'],
+    ];
+    for (const [k, v] of rows) {
+      const tr = document.createElement('tr');
+      const tdK = document.createElement('td');
+      tdK.textContent = k;
+      const tdV = document.createElement('td');
+      tdV.textContent = String(v);
+      tr.appendChild(tdK);
+      tr.appendChild(tdV);
+      summary.appendChild(tr);
+    }
+    document.getElementById('status').textContent = JSON.stringify(body, null, 2);
   }
   document.getElementById('btn-pilot-start').onclick = async () => {
     const res = await api('/soak/pilot/start', { method:'POST', headers:{'content-type':'application/json'}, body:'{}' });

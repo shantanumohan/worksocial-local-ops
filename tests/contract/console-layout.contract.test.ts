@@ -14,8 +14,10 @@ import {
 import {
   CONSOLE_SHARED_CSS,
   activationPage,
+  analysisPage,
   consoleNavHtml,
   loginPage,
+  mappingPage,
   soakPage,
 } from "@worksocial/console";
 
@@ -65,5 +67,30 @@ describe("contract: console layout 6-cycle", () => {
     expect(html).toContain('name="viewport"');
     expect(html).toContain('href="/credentials"');
     expect(html).toContain('id="main"');
+    expect(html).toContain("Start activation");
+  });
+
+  it("analysis seed button calls analysis endpoints, not /paid/seed", () => {
+    const html = analysisPage("http://127.0.0.1:8787");
+    expect(html).toContain("/analysis/save-hypothesis");
+    expect(html).toContain("/analysis/save-brief");
+    expect(html).toContain("/analysis/save-definition");
+    const handler = html.slice(html.indexOf("btn-seed-hyp"));
+    expect(handler).toContain("/analysis/save-hypothesis");
+    expect(handler).not.toContain("/paid/seed");
+  });
+
+  it("mapping page never falls authorized back to writeReadiness", () => {
+    const html = mappingPage("http://127.0.0.1:8787");
+    expect(html).toContain("Never fall back authorized→writeReadiness");
+    expect(html).not.toMatch(/labels\.authorized : b\.writeReadiness/);
+    expect(html).toContain("replaceChildren");
+  });
+
+  it("soak page renders human status summary before raw JSON", () => {
+    const html = soakPage("http://127.0.0.1:8787");
+    expect(html).toContain('id="status-summary"');
+    expect(html).toContain("Status summary");
+    expect(html).toContain("Pilot gate");
   });
 });

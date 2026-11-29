@@ -11,6 +11,7 @@
     "@worksocial/domain": "workspace:*",
     "@worksocial/persistence": "workspace:*",
     "@worksocial/probes": "workspace:*",
+    "@worksocial/console": "workspace:*",
     "@worksocial/lead-capture": "workspace:*",
     "@worksocial/inbox": "workspace:*",
     "@worksocial/content": "workspace:*",

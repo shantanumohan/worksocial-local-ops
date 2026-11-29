@@ -76,6 +76,16 @@ export const FIXTURE_CONSOLE_SOAK_HTML = `<!doctype html>
     <p class="warn" id="temporal-warn" role="status">Live CMS/GSC/GA4/Zoho remain NOT_WIRED. Temporal cluster NOT_WIRED.</p>
     <button id="btn-run" type="button">Run fixture soak</button>
   </section>
+  <section>
+    <h2>Status summary</h2>
+    <table>
+      <tbody id="status-summary">
+        <tr><td>Pilot gate</td><td>NOT_MET</td></tr>
+        <tr><td>Honesty</td><td>ACCEPTED ≠ VERIFIED · never silently VERIFIED</td></tr>
+      </tbody>
+    </table>
+    <pre id="status">{"liveWiring":{"cms":"NOT_WIRED"}}</pre>
+  </section>
 </main>
 </body>
 </html>`;
@@ -219,6 +229,12 @@ export const FIXTURE_CONSOLE_SOAK_JOURNEY_STEPS: DomJourneyStep[] = [
   {
     stepId: "run-fixture",
     target: 'id="btn-run"',
+    action: "assert_visible",
+    expected: null,
+  },
+  {
+    stepId: "status-summary",
+    target: 'id="status-summary"',
     action: "assert_visible",
     expected: null,
   },
