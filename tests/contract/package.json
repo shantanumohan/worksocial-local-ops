@@ -26,7 +26,8 @@
     "@worksocial/paid-media": "workspace:*",
     "@worksocial/credential-rotation": "workspace:*",
     "@worksocial/provider-adapters": "workspace:*",
-    "@worksocial/probes": "workspace:*"
+    "@worksocial/probes": "workspace:*",
+    "@worksocial/console": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.7.2",

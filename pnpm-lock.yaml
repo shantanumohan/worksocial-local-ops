@@ -658,6 +658,9 @@ importers:
       '@worksocial/claude-runner':
         specifier: workspace:*
         version: link:../../services/claude-runner
+      '@worksocial/console':
+        specifier: workspace:*
+        version: link:../../apps/console
       '@worksocial/content':
         specifier: workspace:*
         version: link:../../services/content

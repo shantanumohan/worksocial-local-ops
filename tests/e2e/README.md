@@ -1,5 +1,7 @@
 # e2e / e2e-lite
 
+- `console-ux-ui-6cycle.e2e-lite.test.ts` — console UX/UI/Playwright fixture journeys (login + soak honesty); external effects NONE; never VERIFIED
+
 Offline end-to-end-lite journeys for Release 1 monitoring (R1-05).
 
 - Fixture HTTP + DOM + form-to-CRM canary with correlated receipt
