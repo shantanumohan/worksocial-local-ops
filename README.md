@@ -33,6 +33,10 @@ Configuration alone does not verify provider access and startup makes no model
 requests. Any live test still needs an approved spending limit; token limits and
 budget reservations are not an invoiced-dollar cap. External publishing, sending,
 and CRM mutations remain governed by existing policy/review gates.
+Live configuration enables only the separate consortium runner behind its
+durable mission budget journal. The launcher leaves the legacy live flag unset,
+so older role-run/evaluate controls remain fixtures even when model credentials
+are configured. An explicitly supplied legacy flag value of `0` is not forwarded.
 
 A loopback public origin listens only on loopback. A nonloopback public origin
 listens on all IPv4 interfaces and **refuses startup** with missing/default/weak
