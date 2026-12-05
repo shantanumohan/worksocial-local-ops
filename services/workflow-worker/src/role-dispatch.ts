@@ -143,7 +143,7 @@ export async function dispatchRoleTasks(input: {
         const childRun = await input.runner.enqueue({
           envelope: child,
           forceFixture: run.executionMode === "fixture",
-          requireLive: run.executionMode === "live_cli",
+          requireLive: run.executionMode !== "fixture",
           ...(input.priority === undefined ? {} : { priority: input.priority }),
         });
         result.runs.push({

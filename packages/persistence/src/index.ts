@@ -1,3 +1,4 @@
+export { createFileConsortiumJournal, type ConsortiumJournal } from "./consortium-journal.js";
 export {
   ARTIFACT_STORAGE_KINDS,
   ALL_STORAGE_ROOT_KINDS,
