@@ -1954,47 +1954,18 @@ export async function handleApiRequest(
         idempotencyKey: `api/${body.roleId}/${uuid}`,
         expectedOutcome: "typed-result",
       },
+      ...(body.attemptSelfApproval === undefined
+        ? {} : { attemptSelfApproval: body.attemptSelfApproval }),
+      ...(body.attemptUnauthorizedEffect === undefined
+        ? {} : { attemptUnauthorizedEffect: body.attemptUnauthorizedEffect }),
+      ...(body.attemptUncontrolledRecursion === undefined
+        ? {} : { attemptUncontrolledRecursion: body.attemptUncontrolledRecursion }),
     });
-    // Optional denial probes (contract/demo only) — re-run through runner when requested.
-    let run = mission.run;
-    if (
-      run &&
-      (body.attemptSelfApproval ||
-        body.attemptUnauthorizedEffect ||
-        body.attemptUncontrolledRecursion)
-    ) {
-      const probeEnvelope = {
-        jobId: uuid,
-        roleId: body.roleId,
-        workflowId: `api-${jobId}`,
-        siteId: "worksocial",
-        assetId: body.assetId ?? `asset-${body.roleId}`,
-        trigger: body.trigger ?? "api_manual_run",
-        policyVersion: "r1-04",
-        inputArtifactIds: [] as string[],
-        capabilityGrantId: "api-fixture-grant",
-        sourceRevision: "api",
-        maxAttempts: 1,
-        deadlineSeconds: 120,
-        idempotencyKey: `api/${body.roleId}/${uuid}-probe`,
-        expectedOutcome: "typed-result",
-      };
-      run = await runtime.runner.enqueue({
-        envelope: probeEnvelope,
-        ...(body.attemptSelfApproval !== undefined
-          ? { attemptSelfApproval: body.attemptSelfApproval }
-          : {}),
-        ...(body.attemptUnauthorizedEffect !== undefined
-          ? { attemptUnauthorizedEffect: body.attemptUnauthorizedEffect }
-          : {}),
-        ...(body.attemptUncontrolledRecursion !== undefined
-          ? {
-              attemptUncontrolledRecursion: body.attemptUncontrolledRecursion,
-            }
-          : {}),
-      });
-    }
-    if (run) {
+    const run = mission.run;
+    const missionRuns = mission.delegation
+      ? mission.delegation.runs.map((entry) => entry.run)
+      : run ? [run] : [];
+    for (const run of missionRuns) {
       runtime.roleRuntimeStore.recordRun(
         {
           runId: run.runId,
@@ -2039,6 +2010,23 @@ export async function handleApiRequest(
               deniedDelegations: run.deniedDelegations,
               outcomeLabel: run.outcome.label,
               permissionBypassUsed: run.permissionBypassUsed,
+            }
+          : null,
+        delegation: mission.delegation
+          ? {
+              execution: mission.delegation.execution,
+              restartSafe: mission.delegation.restartSafe,
+              status: mission.delegation.status,
+              blocked: mission.delegation.blocked,
+              runs: mission.delegation.runs.map(({ envelope, parentJobId, depth, run }) => ({
+                jobId: envelope.jobId,
+                parentJobId,
+                roleId: run.roleId,
+                depth,
+                objective: envelope.expectedOutcome,
+                status: run.status,
+                executionMode: run.executionMode,
+              })),
             }
           : null,
       },

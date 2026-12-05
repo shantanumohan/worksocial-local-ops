@@ -54,3 +54,16 @@ Supervisor: when `TEMPORAL_ADDRESS` is set, the `temporal-worker` slot runs
 
 Not production-activated. External effects: none. Live CMS/Zoho/GSC remain NOT_WIRED.
 Does not claim R1 complete or 159 acceptance VERIFIED.
+
+## Local role delegation
+
+Non-Temporal mission enqueue dispatches validated typed task requests through
+the bounded role runner. A01 → A12 executes in fixture mode and pauses for
+independent review. The API records root and child run histories and returns
+their parent links, objectives, depth and dispatch status.
+
+The dispatcher is explicitly `IN_PROCESS`, `restartSafe=false`. It does not
+apply proposals or create review verdicts. The Temporal effect workflow remains
+separate from role reasoning. See
+[`agent-consortium-wiring.md`](../../docs/product/agent-consortium-wiring.md)
+for the thirty-role capability audit and remaining integration gates.

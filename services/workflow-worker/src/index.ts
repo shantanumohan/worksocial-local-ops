@@ -58,3 +58,8 @@ export type {
 } from "./temporal/types.js";
 
 export const packageName = "@worksocial/workflow-worker" as const;
+export {
+  dispatchRoleTasks,
+  type RoleDispatchResult,
+  type DispatchedRoleRun,
+} from "./role-dispatch.js";
