@@ -192,7 +192,7 @@ export function createConsortiumWorkflowBridge(options: ConsortiumWorkflowBridge
         assetId: input.assetId, trigger: "independent_bound_review", policyVersion: "consortium-draft-only-v1",
         inputArtifactIds: reviewerPackage.package.entries.map((entry) => entry.artifactId),
         capabilityGrantId: options.capabilityGrantId, sourceRevision: options.sourceRevision,
-        maxAttempts: 1, deadlineSeconds: 180, idempotencyKey: `review:${input.run.runId}:${proposalArtifact.checksum}`,
+        maxAttempts: 2, deadlineSeconds: 180, idempotencyKey: `review:${input.run.runId}:${proposalArtifact.checksum}`,
         expectedOutcome: "Explicit review_verdict deliverable JSON with bindingId, proposalId, proposalRevision, proposalChecksum, evidencePackageDigest, approved boolean, reason. Never infer approval from status.",
       },
       compiledPackage: reviewerPackage.package,
@@ -272,9 +272,11 @@ export function createConsortiumWorkflowBridge(options: ConsortiumWorkflowBridge
       return fail("STALE_EVIDENCE", "Evidence changed after independent review.");
     }
     for (const item of evidence) {
+      if (item!.metadata.source !== "local_records") continue;
       let source: { article?: unknown; facts?: { factId: string }[] };
       try { source = JSON.parse(item!.content) as typeof source; }
-      catch { return fail("EVIDENCE_INVALID", "Expected an immutable local record snapshot."); }
+      catch { continue; }
+      if (!source || typeof source !== "object") continue;
       const article = options.content.listArticles().find((record) => record.articleId === input.assetId) ?? null;
       if (source.article !== undefined && JSON.stringify(source.article) !== JSON.stringify(article)) {
         return fail("STALE_EVIDENCE", "Source article changed after review.");

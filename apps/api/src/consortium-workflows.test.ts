@@ -147,6 +147,30 @@ describe("consortium local workflow bridge", () => {
     expect(s.content.listArticles()).toEqual([]);
   });
 
+  it.each(["Owner supplied plain text — keep it exact.", "null", '{"facts":"owner text, not a record snapshot"}'])(
+    "accepts immutable owner evidence without interpreting it as a local record",
+    async (content) => {
+      const s = setup();
+      const evidence = s.bridge.collectEvidence({ ...contentScope, objective: "Use my actual source." });
+      const ownerEvidence = s.artifacts.put({
+        artifactId: "owner-source", kind: "source_ids", content,
+        trustLabel: ArtifactTrustLabel.UNTRUSTED_SOURCE, createdAtIso: now(),
+      });
+      evidence.push({
+        artifactId: ownerEvidence.artifactId, revision: ownerEvidence.revision,
+        checksum: ownerEvidence.checksum, trustLabel: ownerEvidence.trustLabel,
+        byteLength: ownerEvidence.byteLength, capturedAtIso: ownerEvidence.createdAtIso,
+        maxAgeSeconds: 0, allowedGrantIds: [s.capabilityGrantId], kind: ownerEvidence.kind,
+        content: ownerEvidence.content,
+      });
+      const run = await s.writer(contentScope);
+      const review = await s.bridge.reviewRun({ ...contentScope, run, artifacts: evidence });
+      expect(review.ok).toBe(true);
+      expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run, review }).ok).toBe(true);
+      expect(s.artifacts.getLatest("owner-source")!.content).toBe(content);
+    },
+  );
+
   it("refuses self-approval attempts before invoking A25", async () => {
     const s = setup();
     const evidence = s.bridge.collectEvidence({ ...contentScope, objective: "Owner wording" });
