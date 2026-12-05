@@ -30,10 +30,17 @@ export const MISSION_MARKUP = `
         <option value="leads">Lead workflow</option>
       </select>
       <p class="muted" id="workflow-help">The chosen workflow labels your objective. Publishing content or contacting leads still requires authorization.</p>
-      <label for="mission-asset">Target conversation ID (optional, for lead workflows)</label>
+      <label for="mission-conversation">Existing lead conversation (optional)</label>
+      <select id="mission-conversation"><option value="">No conversation selected</option></select>
+      <button id="btn-conversations" type="button" class="secondary">Load conversations</button>
+      <p class="muted" id="conversation-note" role="status">Choose Lead workflow to load existing conversations, or load them manually.</p>
+      <details><summary>Advanced: target conversation ID</summary>
+      <label for="mission-asset">Target conversation ID</label>
       <input id="mission-asset" type="text" maxlength="200" aria-describedby="asset-help" placeholder="Existing inbound conversation ID" />
+      </details>
       <p class="muted" id="asset-help">Find an existing conversation in <a href="/inbox">Inbox</a>.
-        Lead steps that need a conversation pause if no target is supplied. This does not create or fabricate inbound messages.</p>
+        Lead steps that need a conversation pause if no target is supplied. This does not create or fabricate inbound messages.
+        For an actual message received elsewhere, choose Lead workflow and use the manual-entry form below before creating the mission.</p>
       <label for="mission-objective">Objective</label>
       <textarea id="mission-objective" rows="3" required maxlength="3900" placeholder="Describe the outcome you want the consortium to work toward"></textarea>
       <label for="mission-evidence">Supporting evidence (optional)</label>
@@ -57,6 +64,26 @@ export const MISSION_MARKUP = `
       </div>
       <p class="muted" id="note" role="status" aria-live="polite">Checking session…</p>
       <p class="muted" id="budget-note" role="status">Budget not loaded.</p>
+    </form>
+  </section>
+  <section id="lead-entry-section" hidden aria-labelledby="manual-entry-title">
+    <h2 id="manual-entry-title">Enter an actual incoming lead message</h2>
+    <p class="muted">This saves explicitly owner-entered local input, not a provider-synced message.
+      It does not send messages, sync a provider, or update a CRM. Saving selects the conversation as your mission target.</p>
+    <form id="manual-entry-form">
+      <div class="mission-fields">
+        <div><label for="manual-name">Customer name</label><input id="manual-name" type="text" required maxlength="200" /></div>
+        <div><label for="manual-email">Customer email (optional)</label><input id="manual-email" type="email" maxlength="254" /></div>
+      </div>
+      <label for="manual-body">Actual incoming message</label>
+      <textarea id="manual-body" rows="4" required maxlength="16000" placeholder="Paste the actual message you received; do not invent a customer enquiry"></textarea>
+      <label><input id="manual-ack" type="checkbox" required style="width:auto" />
+        I am entering an actual received message as manual local input, not claiming a provider sync.</label>
+      <div class="row">
+        <button id="btn-manual" type="submit">Save local incoming message</button>
+        <button id="btn-manual-abandon" type="button" class="secondary" hidden>Discard pending manual entry</button>
+      </div>
+      <p class="muted" id="manual-note" role="status" aria-live="polite">No message is created from an empty form.</p>
     </form>
   </section>
   <div class="mission-layout">
@@ -85,7 +112,13 @@ export const MISSION_SCRIPT = `
   let readController = null;
   let readVersion = 0;
   let pendingCreate = null;
+  let pendingManual = null;
+  let conversations = [];
+  let conversationLoading = false;
+  let conversationVersion = 0;
   const form = document.getElementById('mission-form');
+  const manualForm = document.getElementById('manual-entry-form');
+  const manualNote = document.getElementById('manual-note');
   const note = document.getElementById('note');
   const pollNote = document.getElementById('poll-note');
   const createButton = document.getElementById('btn-create');
@@ -118,7 +151,7 @@ export const MISSION_SCRIPT = `
     readController = null;
   }
   function updateControls() {
-    createButton.disabled = busy || !authenticated;
+    createButton.disabled = busy || !authenticated || !!pendingManual;
     createButton.textContent = busy ? 'Saving…' : pendingCreate ? 'Retry same request' : 'Create mission';
     refreshButton.disabled = busy || !authenticated;
     abandonButton.hidden = !pendingCreate;
@@ -126,7 +159,58 @@ export const MISSION_SCRIPT = `
     for (const id of ['mission-workflow', 'mission-asset', 'mission-objective', 'mission-evidence', 'mission-role', 'mission-mode']) {
       document.getElementById(id).disabled = busy || !!pendingCreate;
     }
+    document.getElementById('mission-workflow').disabled = busy || !!pendingCreate || !!pendingManual;
+    document.getElementById('mission-conversation').disabled = busy || !!pendingCreate || !!pendingManual;
+    document.getElementById('mission-asset').disabled = busy || !!pendingCreate || !!pendingManual;
+    document.getElementById('btn-conversations').disabled = busy || !authenticated || conversationLoading;
+    for (const id of ['manual-name', 'manual-email', 'manual-body', 'manual-ack']) {
+      document.getElementById(id).disabled = busy || !!pendingManual;
+    }
+    document.getElementById('btn-manual').disabled = busy || !authenticated || !!pendingCreate;
+    document.getElementById('btn-manual').textContent = pendingManual ? 'Retry same manual entry' : 'Save local incoming message';
+    document.getElementById('btn-manual-abandon').hidden = !pendingManual;
+    document.getElementById('btn-manual-abandon').disabled = busy;
     document.getElementById('live-mode').disabled = !runtime.liveAvailable;
+  }
+  function renderConversations() {
+    const select = document.getElementById('mission-conversation');
+    const target = document.getElementById('mission-asset').value;
+    select.replaceChildren();
+    const empty = node('option', 'No conversation selected');
+    empty.value = '';
+    select.appendChild(empty);
+    for (const conversation of conversations) {
+      const source = conversation.providerThreadId && conversation.providerThreadId.startsWith('manual:')
+        ? 'MANUAL / local input' : conversation.fixtureOnly ? 'FIXTURE' : 'non-fixture / source not verified here';
+      const option = node('option', conversation.customerDisplayName + ' · ' + conversation.channel
+        + ' · ' + source + ' · ' + conversation.status);
+      option.value = conversation.conversationId;
+      select.appendChild(option);
+    }
+    select.value = conversations.some(c => c.conversationId === target) ? target : '';
+  }
+  async function loadConversations() {
+    if (!authenticated || conversationLoading) return;
+    conversationLoading = true;
+    const version = ++conversationVersion;
+    updateControls();
+    const status = document.getElementById('conversation-note');
+    status.textContent = 'Loading existing conversations…';
+    try {
+      const { res, body } = await request('/inbox/conversations');
+      if (!res.ok) throw new Error(message(body, 'Could not load conversations.'));
+      if (version !== conversationVersion) return;
+      conversations = body.conversations;
+      renderConversations();
+      status.textContent = conversations.length
+        ? 'Choose an existing conversation by customer, channel, and source label.'
+        : 'No conversations yet. Enter an actual incoming message below, or inspect Inbox.';
+    } catch (error) {
+      if (version === conversationVersion) status.textContent = error.message + ' Retry Load conversations; advanced ID entry remains available.';
+    } finally {
+      conversationLoading = false;
+      updateControls();
+    }
   }
   function schedulePoll() {
     clearTimeout(timer);
@@ -305,7 +389,7 @@ export const MISSION_SCRIPT = `
   }
   form.onsubmit = async event => {
     event.preventDefault();
-    if (busy || !authenticated) return;
+    if (busy || !authenticated || pendingManual) return;
     if (!pendingCreate) {
       const objective = document.getElementById('mission-objective').value.trim();
       if (!objective) { note.textContent = 'Enter an objective first.'; return; }
@@ -341,6 +425,7 @@ export const MISSION_SCRIPT = `
       pendingCreate = null;
       note.textContent = 'Mission accepted: ' + body.mission.missionId + '. See its recorded status below.';
       form.reset();
+      updateWorkflow();
     } catch (error) {
       note.textContent = error.message + (pendingCreate
         ? ' Outcome uncertain. Retry same request safely with the original key, or refresh to look for it before discarding.'
@@ -360,6 +445,68 @@ export const MISSION_SCRIPT = `
     note.textContent = 'Pending request discarded. Check existing missions before creating another.';
     updateControls();
   };
+  manualForm.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !authenticated || pendingCreate) return;
+    if (!pendingManual) {
+      const customerDisplayName = document.getElementById('manual-name').value.trim();
+      const body = document.getElementById('manual-body').value.trim();
+      if (!customerDisplayName || !body || !document.getElementById('manual-ack').checked) {
+        manualNote.textContent = 'Enter a customer name, an actual message, and acknowledge the manual source before saving.';
+        return;
+      }
+      pendingManual = { idempotencyKey: crypto.randomUUID(), customerDisplayName, body };
+      const customerEmail = document.getElementById('manual-email').value.trim();
+      if (customerEmail) pendingManual.customerEmail = customerEmail;
+    }
+    stopReads();
+    busy = true;
+    updateControls();
+    renderDetail();
+    manualNote.textContent = 'Saving explicit manual local input…';
+    try {
+      const { res, body } = await request('/inbox/manual-entry', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pendingManual)
+      });
+      if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) pendingManual = null;
+        throw new Error(message(body, 'Manual entry failed (HTTP ' + res.status + ').'));
+      }
+      if (!body.conversation?.conversationId) throw new Error('No conversation confirmation was returned.');
+      conversationVersion++;
+      const conversation = body.conversation;
+      conversations = [conversation, ...conversations.filter(c => c.conversationId !== conversation.conversationId)];
+      document.getElementById('mission-asset').value = conversation.conversationId;
+      renderConversations();
+      pendingManual = null;
+      manualForm.reset();
+      manualNote.textContent = (body.duplicate ? 'Recovered existing manual entry. ' : 'Saved local manual entry. ')
+        + 'Conversation selected for your mission. No provider sync, send, or CRM action was requested.';
+      document.getElementById('conversation-note').textContent = 'Manual local conversation selected. Enter an objective and create the mission above.';
+    } catch (error) {
+      manualNote.textContent = error.message + (pendingManual
+        ? ' Outcome uncertain. Retry same manual entry with its original key to avoid duplicates.'
+        : ' Correct the reported problem before saving again.');
+    } finally {
+      busy = false;
+      updateControls();
+      renderDetail();
+      schedulePoll();
+    }
+  };
+  document.getElementById('btn-manual-abandon').onclick = () => {
+    if (busy || !pendingManual) return;
+    if (!confirm('The manual message may already have been saved. Discarding its retry key can duplicate the message on a later save. Check Inbox first. Discard anyway?')) return;
+    pendingManual = null;
+    manualNote.textContent = 'Pending manual entry discarded. Check Inbox before entering the message again.';
+    updateControls();
+  };
+  document.getElementById('mission-conversation').onchange = event => {
+    if (busy || pendingCreate || pendingManual) return;
+    document.getElementById('mission-asset').value = event.target.value;
+  };
+  document.getElementById('mission-asset').oninput = () => renderConversations();
+  document.getElementById('btn-conversations').onclick = () => loadConversations();
   async function runAction(missionId, action) {
     if (busy || !authenticated) return;
     if (action === 'cancel' && !confirm('Cancel this mission? Future work stops and recorded evidence remains. An in-flight provider call cannot be undone.')) return;
@@ -389,13 +536,16 @@ export const MISSION_SCRIPT = `
     }
   }
   refreshButton.onclick = () => refresh();
-  document.getElementById('mission-workflow').onchange = event => {
-    const workflow = event.target.value;
+  function updateWorkflow() {
+    const workflow = document.getElementById('mission-workflow').value;
+    document.getElementById('lead-entry-section').hidden = workflow !== 'leads';
     document.getElementById('mission-objective').placeholder = workflow === 'content'
       ? 'Example: Draft an evidence-backed article about our coworking locations for review'
       : workflow === 'leads' ? 'Example: Review inbound leads and prepare follow-up recommendations for approval'
       : 'Describe the outcome you want the consortium to work toward';
-  };
+    if (workflow === 'leads') loadConversations();
+  }
+  document.getElementById('mission-workflow').onchange = () => updateWorkflow();
   document.addEventListener('visibilitychange', () => {
     stopReads();
     if (document.hidden) schedulePoll();
