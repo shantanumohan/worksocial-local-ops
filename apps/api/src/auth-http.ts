@@ -887,7 +887,7 @@ export async function handleApiRequest(
       json(res, 403, { error: "FORBIDDEN" }, cors);
       return;
     }
-    const match = /^\/consortium\/missions\/([a-f0-9-]{36})(?:\/(resume|cancel))?$/.exec(url.pathname);
+    const match = /^\/consortium\/missions\/([a-f0-9-]{36})(?:\/(resume|cancel|acknowledge))?$/.exec(url.pathname);
     try {
       if (method === "GET" && url.pathname === "/consortium/missions") {
         const capable = runtime.consortiumRunner as ClaudeRunner & {
@@ -954,15 +954,20 @@ export async function handleApiRequest(
       }
       if (match && method === "POST" && match[2]) {
         const current = runtime.consortium.get(match[1]!);
-        if (match[2] === "resume" && current?.mode === "live" && ["interrupted", "failed", "queued"].includes(current.status)) {
+        const acknowledgeMayRunCalls = match[2] === "acknowledge" && current?.steps.some((step) =>
+          step.status === "queued" || (step.status === "awaiting_review" && (step.result?.output?.taskRequests.length ?? 0) > 0));
+        if (current?.mode === "live" && ((match[2] === "resume" && ["interrupted", "failed", "queued"].includes(current.status)) || acknowledgeMayRunCalls)) {
           const execution = await runtime.consortiumRunner.getExecutionStatus();
           if (!execution.configured || execution.transport === "fixture") {
             json(res, 503, { error: "LIVE_NOT_CONFIGURED", reason: execution.reason }, cors); return;
           }
         }
-        const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!) : runtime.consortium.cancel(match[1]!);
+        const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!)
+          : match[2] === "acknowledge" ? runtime.consortium.acknowledge(match[1]!, {
+            userId: auth.session.userId, username: auth.session.username, sessionId: auth.session.sessionId,
+          }) : runtime.consortium.cancel(match[1]!);
         json(res, 200, { mission: consortiumMissionView(mission) }, cors);
-        if (match[2] === "resume" && mission.status === "queued") runtime.consortium.start(mission.missionId);
+        if (["resume", "acknowledge"].includes(match[2]!) && mission.status === "queued") runtime.consortium.start(mission.missionId);
         return;
       }
       json(res, 404, { error: "MISSION_ROUTE_NOT_FOUND" }, cors);

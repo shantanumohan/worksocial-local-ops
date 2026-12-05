@@ -37,6 +37,14 @@ export type ConsortiumStep = {
   auxiliaryKey?: string;
   hookState: "pending" | "running" | "completed" | "interrupted";
   hookResult?: ConsortiumHookResult;
+  ownerAcknowledgementId?: string;
+};
+export type ConsortiumOwnerAcknowledgement = {
+  acknowledgementId: string;
+  acknowledgedAtIso: string;
+  actor: { userId: string; username: string; sessionId: string };
+  jobIds: string[];
+  scope: "LOCAL_DRAFT_REVIEW_ONLY";
 };
 export type ConsortiumHookResult = {
   status?: "awaiting_review" | "blocked";
@@ -60,6 +68,7 @@ export type ConsortiumMission = {
   error?: string;
   idempotencyKey: string;
   requestDigest: string;
+  ownerAcknowledgements?: ConsortiumOwnerAcknowledgement[];
 };
 export type ConsortiumStepContext = {
   missionId: string;
@@ -91,6 +100,7 @@ export type ConsortiumMissionEngine = {
   run(id: string): Promise<void>;
   resume(id: string): ConsortiumMission;
   cancel(id: string): ConsortiumMission;
+  acknowledge(id: string, actor: ConsortiumOwnerAcknowledgement["actor"]): ConsortiumMission;
   budget(): { limitMinor: number; committedMinor: number; availableMinor: number; unknownAttempts: number };
 };
 
@@ -98,6 +108,14 @@ function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 function copy<T>(value: T): T { return structuredClone(value); }
+
+export function consortiumOwnerReviewReady(mission: ConsortiumMission): boolean {
+  const awaiting = mission.steps.filter((step) => step.status === "awaiting_review");
+  return mission.status === "awaiting_review" && mission.blocked.length === 0 && awaiting.length > 0 &&
+    !mission.steps.some((step) => ["failed", "blocked", "interrupted", "running"].includes(step.status)) &&
+    awaiting.every((step) => step.hookState === "completed" && step.hookResult?.code === "OWNER_REVIEW_REQUIRED" &&
+      step.hookResult.status === "awaiting_review" && (step.hookResult.records?.length ?? 0) > 0);
+}
 
 export function createConsortiumMissionEngine(options: {
   journal: ConsortiumJournal<ConsortiumMission>;
@@ -266,7 +284,7 @@ export function createConsortiumMissionEngine(options: {
     parent.expanded = true;
     const validated = validateRoleStructuredOutput(parent.result.output, { expectedRoleId: parent.roleId, expectedJobId: parent.jobId });
     if (!validated.ok) { block(mission, parent, validated.code, validated.reason); return; }
-    if (validated.output.status !== "ok" || validated.output.proposedEffects.length) {
+    if ((validated.output.status !== "ok" || validated.output.proposedEffects.length) && !parent.ownerAcknowledgementId) {
       block(mission, parent, "PARENT_NOT_READY", "Parent requires review or failed its task"); return;
     }
     const lineage: string[] = [parent.roleId];
@@ -452,6 +470,28 @@ export function createConsortiumMissionEngine(options: {
         for (const step of mission.steps) if (step.status === "queued") step.status = "cancelled";
         save(mission);
       }
+      return copy(mission);
+    },
+    acknowledge(id, actor) {
+      requireWritable();
+      const mission = find(id);
+      if (active.has(id)) throw new ConsortiumMissionError("MISSION_ACTIVE", 409, "Mission is still running");
+      const awaiting = mission.steps.filter((step) => step.status === "awaiting_review");
+      if (!consortiumOwnerReviewReady(mission)) {
+        if (awaiting.length === 0 && (mission.ownerAcknowledgements?.length ?? 0) > 0) return copy(mission);
+        throw new ConsortiumMissionError("OWNER_REVIEW_NOT_READY", 409, "Only independently reviewed saved local drafts can be acknowledged; missing or rejected A25 review cannot be bypassed");
+      }
+      const acknowledgement: ConsortiumOwnerAcknowledgement = {
+        acknowledgementId: randomUUID(), acknowledgedAtIso: now(), actor: copy(actor),
+        jobIds: awaiting.map((step) => step.jobId), scope: "LOCAL_DRAFT_REVIEW_ONLY",
+      };
+      mission.ownerAcknowledgements = [...mission.ownerAcknowledgements ?? [], acknowledgement];
+      for (const step of awaiting) {
+        step.ownerAcknowledgementId = acknowledgement.acknowledgementId;
+        step.status = "completed";
+        step.summary = "Owner accepted the reviewed local draft; no publication, send or release was authorized";
+      }
+      mission.status = "queued"; save(mission);
       return copy(mission);
     },
   };

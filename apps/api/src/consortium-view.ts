@@ -1,7 +1,9 @@
 import type { ConsortiumMission, ConsortiumStep } from "@worksocial/workflow-worker";
+import { consortiumOwnerReviewReady } from "@worksocial/workflow-worker";
 import type { StoredArtifactRevision } from "@worksocial/persistence";
 
 function reviewStatus(step: ConsortiumStep): string {
+  if (step.ownerAcknowledgementId) return "owner_acknowledged";
   if (step.hookResult?.code === "REVIEW_REJECTED") return "rejected";
   if (step.hookResult?.code === "OWNER_REVIEW_REQUIRED") return "owner_review_required";
   return "not_approved";
@@ -18,6 +20,10 @@ export function consortiumMissionView(mission: ConsortiumMission) {
     missionId: mission.missionId, objective: mission.objective, mode: mission.mode, status: mission.status,
     createdAtIso: mission.createdAtIso, updatedAtIso: mission.updatedAtIso,
     execution: mission.execution, restartSafe: mission.restartSafe, requiresAttention: mission.requiresAttention,
+    ownerReviewReady: consortiumOwnerReviewReady(mission),
+    ownerAcknowledgements: (mission.ownerAcknowledgements ?? []).map(({ actor, ...acknowledgement }) => ({
+      ...acknowledgement, actor: { userId: actor.userId, username: actor.username },
+    })),
     ...(mission.error ? { error: mission.error } : {}),
     blocked: mission.blocked,
     deliverables: mission.steps.flatMap((step) => step.outputArtifacts.map((artifact) => metadata(step, artifact))),

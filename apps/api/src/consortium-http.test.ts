@@ -34,12 +34,14 @@ describe("consortium mission HTTP", () => {
       expect((await fetch(`${base}/consortium/missions`)).status).toBe(401);
       const noCsrf = { ...headers }; delete (noCsrf as Record<string, string>)["x-csrf-token"];
       expect((await post(base, "/consortium/missions", noCsrf, input)).status).toBe(401);
+      expect((await post(base, "/consortium/missions/00000000-0000-0000-0000-000000000000/acknowledge", noCsrf)).status).toBe(401);
       expect((await post(base, "/consortium/missions", { ...headers, origin: "https://untrusted.example" }, input)).status).toBe(401);
       runtime.store.update((state) => ({ ...state,
         users: state.users.map((user) => ({ ...user, role: LocalRole.OPERATOR })),
         sessions: state.sessions.map((session) => ({ ...session, role: LocalRole.OPERATOR })),
       }));
       expect((await post(base, "/consortium/missions", headers, input)).status).toBe(403);
+      expect((await post(base, "/consortium/missions/00000000-0000-0000-0000-000000000000/acknowledge", headers)).status).toBe(403);
       expect(runtime.consortium.list()).toHaveLength(0);
     });
   });
@@ -101,6 +103,9 @@ describe("consortium mission HTTP", () => {
       expect(mission.steps[0]?.hookResult?.code).toBe("REVIEW_DECISION_MISSING");
       expect(mission.steps.every((step) => step.result?.executionMode === "fixture")).toBe(true);
       expect(runtime.content.listArticles()).toHaveLength(0);
+      const denied = await post(base, `/consortium/missions/${body.mission.missionId}/acknowledge`, headers);
+      expect(denied.status).toBe(409);
+      expect((await denied.json() as { error: string }).error).toBe("OWNER_REVIEW_NOT_READY");
       const resumed = await post(base, `/consortium/missions/${body.mission.missionId}/resume`, headers);
       expect((await resumed.json() as { mission: { status: string } }).mission.status).toBe("awaiting_review");
     });
@@ -138,11 +143,12 @@ describe("consortium mission HTTP", () => {
       await runtime.consortium.run(id);
       const result = await fetch(`${base}/consortium/missions/${id}`, { headers });
       const view = await result.json() as { mission: {
-        status: string; records: Array<{ kind: string; id: string }>;
+        status: string; ownerReviewReady: boolean; records: Array<{ kind: string; id: string }>;
         deliverables: Array<{ artifactId: string; revision: string; roleId: string }>;
         steps: Array<Record<string, unknown>>;
       } };
       expect(view.mission.status).toBe("awaiting_review");
+      expect(view.mission.ownerReviewReady).toBe(true);
       expect(view.mission.records).toHaveLength(1);
       expect(view.mission.records[0]?.kind).toBe(writerRole === "A13" ? "article_draft" : "reply_draft");
       expect(view.mission.steps[0]).not.toHaveProperty("inputPackage");
@@ -175,6 +181,25 @@ describe("consortium mission HTTP", () => {
         expect(runtime.inbox.listMessages().filter((message) => message.direction === "outbound")).toEqual([]);
         expect(runtime.inboxStore.read().sendOutcomes).toEqual([]);
       }
+      const callCount = vi.mocked(runtime.consortiumRunner.enqueue).mock.calls.length;
+      const ack = await post(base, `/consortium/missions/${id}/acknowledge`, headers, {
+        actor: { username: "forged-owner", userId: "forged-id" },
+      });
+      expect(ack.status).toBe(200);
+      await runtime.consortium.run(id);
+      expect(runtime.consortium.get(id)?.status).toBe("completed");
+      const acknowledgements = runtime.consortium.get(id)?.ownerAcknowledgements;
+      expect(acknowledgements).toHaveLength(1);
+      expect(acknowledgements?.[0]?.actor.username).toBe("owner");
+      expect(acknowledgements?.[0]?.actor.userId).not.toBe("forged-id");
+      expect(acknowledgements?.[0]?.scope).toBe("LOCAL_DRAFT_REVIEW_ONLY");
+      const repeated = await post(base, `/consortium/missions/${id}/acknowledge`, headers);
+      expect(repeated.status).toBe(200);
+      expect(vi.mocked(runtime.consortiumRunner.enqueue)).toHaveBeenCalledTimes(callCount);
+      expect(runtime.consortium.get(id)?.ownerAcknowledgements).toHaveLength(1);
+      expect(runtime.content.listArticles().every((article) => article.status === "draft")).toBe(true);
+      expect(runtime.content.listReceipts()).toEqual([]);
+      expect(runtime.inbox.listMessages().filter((message) => message.direction === "outbound")).toEqual([]);
     });
   });
 
