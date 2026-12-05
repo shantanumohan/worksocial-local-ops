@@ -245,6 +245,68 @@ export async function handleInboxRequest(input: {
     return true;
   }
 
+  if (method === "POST" && url.pathname === "/inbox/manual-entry") {
+    const session = sessionMutate();
+    if (!session.ok) {
+      json(res, 401, { error: session.code, reason: session.reason }, cors);
+      return true;
+    }
+    if (!roleMayPerform(session.session.role as never, "manage_standing_policies")) {
+      json(res, 403, { error: "FORBIDDEN", reason: "Manual inbox entry requires an administrator." }, cors);
+      return true;
+    }
+    const raw = await readBody(req);
+    if (Buffer.byteLength(raw, "utf8") > 400_000) {
+      json(res, 413, { error: "BODY_TOO_LARGE" }, cors);
+      return true;
+    }
+    const parsed = parseJsonObjectBody(raw);
+    if (!parsed.ok) {
+      json(res, 400, { error: parsed.error }, cors);
+      return true;
+    }
+    const body = parsed.value;
+    const allowedFields = new Set(["idempotencyKey", "customerDisplayName", "customerEmail", "body", "channel"]);
+    const channels = ["email", "web_chat", "sms", "whatsapp"] as const;
+    const channel = body.channel ?? "web_chat";
+    if (Object.keys(body).some((key) => !allowedFields.has(key)) ||
+        typeof body.idempotencyKey !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(body.idempotencyKey) ||
+        typeof body.customerDisplayName !== "string" || !body.customerDisplayName.trim() ||
+        body.customerDisplayName.length > 200 ||
+        typeof body.body !== "string" || !body.body.trim() || Buffer.byteLength(body.body, "utf8") > 65_536 ||
+        (body.customerEmail !== undefined && (typeof body.customerEmail !== "string" ||
+          body.customerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail))) ||
+        typeof channel !== "string" || !channels.some((value) => value === channel)) {
+      json(res, 400, {
+        error: "INVALID_MANUAL_ENTRY",
+        reason: "Provide a 1–200 character token idempotencyKey, nonblank name (max 200), message (max 65536 UTF-8 bytes), optional valid email, and supported channel.",
+      }, cors);
+      return true;
+    }
+    const providerId = `manual:${body.idempotencyKey}`;
+    const email = typeof body.customerEmail === "string" ? body.customerEmail : null;
+    const existing = inbox.listConversations(Number.MAX_SAFE_INTEGER).find((conversation) =>
+      conversation.providerThreadId === providerId);
+    if (existing) {
+      const message = inbox.listMessages(existing.conversationId, Number.MAX_SAFE_INTEGER).find((item) =>
+        item.providerMessageId === providerId && item.direction === "inbound");
+      if (!message || message.body !== body.body || existing.customerDisplayName !== body.customerDisplayName ||
+          existing.customerEmail !== email || existing.channel !== channel || existing.fixtureOnly || message.fixtureOnly) {
+        json(res, 409, { error: "IDEMPOTENCY_CONFLICT", reason: "This manual-entry key was already used for different or unavailable input." }, cors);
+        return true;
+      }
+      json(res, 200, { conversation: existing, message, duplicate: true, source: "manual_entry", externalEffects: "NONE" }, cors);
+      return true;
+    }
+    const result = inbox.ingestInbound({
+      providerThreadId: providerId, providerMessageId: providerId,
+      customerDisplayName: body.customerDisplayName, customerEmail: email,
+      body: body.body, channel: channel as (typeof channels)[number], fixtureOnly: false,
+    });
+    json(res, 200, { ...result, source: "manual_entry", externalEffects: "NONE" }, cors);
+    return true;
+  }
+
   if (method === "POST" && url.pathname === "/inbox/seed-fixtures") {
     const session = sessionMutate();
     if (!session.ok) {
