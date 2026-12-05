@@ -353,6 +353,8 @@ export const MISSION_SCRIPT = `
     detail.appendChild(node('h3', mission.objective));
     detail.appendChild(node('p', 'Mission ' + mission.missionId + ' · ' + mission.status + ' · ' + mission.mode));
     detail.appendChild(node('p', 'Created ' + mission.createdAtIso + ' · Updated ' + mission.updatedAtIso, 'muted'));
+    detail.appendChild(node('p', 'Target site: ' + ('siteId' in mission ? mission.siteId || 'not supplied' : 'not reported by API'), 'muted'));
+    detail.appendChild(node('p', 'Target conversation / asset: ' + ('assetId' in mission ? mission.assetId || 'not supplied' : 'not reported by API'), 'muted'));
     detail.appendChild(node('p', 'Execution: ' + mission.execution + ' · Restart-safe: ' + (mission.restartSafe ? 'yes' : 'no'), 'muted'));
     if (mission.mode === 'fixture') detail.appendChild(node('p', 'Fixture evidence only — no live provider work is claimed.', 'warn'));
     if (mission.error) detail.appendChild(node('p', mission.error, 'warn'));
@@ -521,6 +523,9 @@ export const MISSION_SCRIPT = `
       pendingCreate = null;
       note.textContent = 'Mission accepted: ' + body.mission.missionId + '. See its recorded status below.';
       form.reset();
+      renderConversations();
+      document.getElementById('conversation-note').textContent = 'No conversation selected for the next mission. Choose an existing conversation or enter an actual incoming message.';
+      manualNote.textContent = 'No conversation selected for the next mission. Previously saved manual entries remain in Inbox.';
       updateWorkflow();
     } catch (error) {
       note.textContent = error.message + (pendingCreate
