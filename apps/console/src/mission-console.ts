@@ -102,7 +102,7 @@ export const MISSION_MARKUP = `
 
 export const MISSION_SCRIPT = `
   const activeStatuses = new Set(['queued', 'running']);
-  const resumeStatuses = new Set(['failed', 'blocked', 'interrupted', 'awaiting_review']);
+  const resumeStatuses = new Set(['failed', 'interrupted']);
   const cancelStatuses = new Set(['queued', 'running', 'awaiting_review', 'blocked', 'interrupted']);
   let missions = [];
   let selectedId = null;
@@ -355,11 +355,21 @@ export const MISSION_SCRIPT = `
     detail.appendChild(node('p', 'Execution: ' + mission.execution + ' · Restart-safe: ' + (mission.restartSafe ? 'yes' : 'no'), 'muted'));
     if (mission.mode === 'fixture') detail.appendChild(node('p', 'Fixture evidence only — no live provider work is claimed.', 'warn'));
     if (mission.error) detail.appendChild(node('p', mission.error, 'warn'));
+    for (const acknowledgement of mission.ownerAcknowledgements || []) {
+      detail.appendChild(node('p', 'Draft acceptance recorded: ' + acknowledgement.actor.username
+        + ' · ' + acknowledgement.acknowledgedAtIso + ' · ' + acknowledgement.scope
+        + ' · Jobs: ' + acknowledgement.jobIds.join(', '), 'muted'));
+    }
     if (mission.status === 'awaiting_review') {
-      detail.appendChild(node('p', 'Paused for independent review. Resume rechecks the gate; it does not grant approval or bypass authorization.', 'warn'));
+      detail.appendChild(node('p', mission.ownerReviewReady === true
+        ? 'Independent review has passed and local drafts are saved. You may accept these reviewed drafts and continue bounded reasoning. This grants no publication or customer-contact authorization.'
+        : 'Paused: independent review or local draft requirements are not satisfied. This state cannot be resumed or approved here. Inspect the evidence, then cancel and create a corrected mission if needed.', 'warn'));
       const review = node('a', 'Open Review desk');
       review.href = '/review';
       detail.appendChild(review);
+    }
+    if (mission.status === 'blocked') {
+      detail.appendChild(node('p', 'This mission is blocked and cannot be resumed. Inspect the blockers below, then cancel and create a new mission with corrected objective, evidence, or target conversation.', 'warn'));
     }
     const controls = node('div', null, 'row');
     function actionButton(label, action, className) {
@@ -370,8 +380,9 @@ export const MISSION_SCRIPT = `
       controls.appendChild(button);
     }
     if (resumeStatuses.has(mission.status)) {
-      actionButton(mission.status === 'failed' ? 'Retry mission' : 'Resume / recheck blockers', 'resume', 'secondary');
+      actionButton(mission.status === 'failed' ? 'Retry mission' : 'Retry interrupted work', 'resume', 'secondary');
     }
+    if (mission.ownerReviewReady === true) actionButton('Accept reviewed drafts and continue', 'acknowledge', '');
     if (cancelStatuses.has(mission.status)) actionButton('Cancel mission', 'cancel', 'danger');
     detail.appendChild(controls);
     detail.appendChild(node('h3', 'Blockers'));
@@ -595,13 +606,19 @@ export const MISSION_SCRIPT = `
     if (busy || !authenticated) return;
     if (action === 'cancel' && !confirm('Cancel this mission? Future work stops and recorded evidence remains. An in-flight provider call cannot be undone.')) return;
     const mission = missions.find(m => m.missionId === missionId);
+    if (action === 'acknowledge') {
+      if (!mission || mission.ownerReviewReady !== true) return;
+      if (!confirm('Accept the independently reviewed, locally saved drafts and continue? Remaining bounded reasoning may make further live calls within the persistent budget reservation cap. This does not authorize publication, customer contact, sending, or release.')) return;
+    }
     if (action === 'resume' && mission && ['failed', 'interrupted'].includes(mission.status)
       && !confirm('Retry failed or interrupted work? An interrupted provider call may have had an unknown outcome or cost. Completed tasks will not rerun.')) return;
     stopReads();
     busy = true;
     updateControls();
     renderDetail();
-    note.textContent = action === 'cancel' ? 'Cancelling mission…' : 'Rechecking mission and authorization gates…';
+    note.textContent = action === 'cancel' ? 'Cancelling mission…'
+      : action === 'acknowledge' ? 'Recording acceptance of reviewed drafts and continuing bounded work…'
+      : 'Retrying failed or interrupted work within authorization and budget limits…';
     try {
       const { res, body } = await request('/consortium/missions/' + encodeURIComponent(missionId) + '/' + action, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'

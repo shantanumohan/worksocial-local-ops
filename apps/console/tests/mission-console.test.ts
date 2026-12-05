@@ -61,6 +61,7 @@ const mission = (overrides: Record<string, unknown> = {}) => ({
   restartSafe: true,
   execution: "FILE_JOURNAL",
   requiresAttention: false,
+  ownerReviewReady: false,
   ...overrides,
 });
 
@@ -434,18 +435,46 @@ describe("agent mission console", () => {
     expect(text(app.get("mission-detail"))).not.toContain("Stale reply must not replace triage");
   });
 
-  it("keeps review paused and only requests resume/recheck, never an approval", async () => {
+  it("does not offer inert resume or acceptance for a review that is not ready", async () => {
     const app = setup({ missions: [mission({ status: "awaiting_review" })] });
     await settle();
-    expect(text(app.get("mission-detail"))).toContain("does not grant approval");
+    expect(text(app.get("mission-detail"))).toContain("cannot be resumed or approved here");
     expect(descendants(app.get("mission-detail")).find(el => el.href === "/review")).toBeDefined();
     expect(app.timeouts.size).toBe(0);
-    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "awaiting_review" }) }));
-    await app.click("Resume / recheck blockers");
+    const buttons = descendants(app.get("mission-detail")).filter(el => el.tagName === "button").map(el => el.textContent);
+    expect(buttons).toEqual(["Cancel mission"]);
+    expect(app.fetch.mock.calls.some(([, opts]) => opts.method === "POST")).toBe(false);
+  });
+
+  it("offers cancellation and corrected new mission guidance for immutable blockers", async () => {
+    const app = setup({ missions: [mission({
+      status: "blocked",
+      blocked: [{ code: "A25_REVIEW_MISSING", reason: "Independent review required", parentJobId: "j-root", requestId: null }],
+    })] });
+    await settle();
+    expect(text(app.get("mission-detail"))).toContain("cannot be resumed");
+    expect(text(app.get("mission-detail"))).toContain("create a new mission with corrected");
+    const buttons = descendants(app.get("mission-detail")).filter(el => el.tagName === "button").map(el => el.textContent);
+    expect(buttons).toEqual(["Cancel mission"]);
+  });
+
+  it("only accepts reviewed local drafts when the server declares readiness and the owner confirms", async () => {
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true })] });
+    await settle();
+    expect(text(app.get("mission-detail"))).toContain("Independent review has passed");
+    expect(app.timeouts.size).toBe(0);
+    app.confirm.mockReturnValueOnce(false);
+    await app.click("Accept reviewed drafts and continue");
+    expect(app.fetch).toHaveBeenCalledTimes(2);
+    expect(app.confirm.mock.calls[0][0]).toContain("further live calls");
+    expect(app.confirm.mock.calls[0][0]).toContain("does not authorize publication, customer contact");
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "completed", ownerReviewReady: false }) }));
+    await app.click("Accept reviewed drafts and continue");
     const [url, options] = app.fetch.mock.calls.at(-1)!;
-    expect(url).toBe("/bff/consortium/missions/m-1/resume");
+    expect(url).toBe("/bff/consortium/missions/m-1/acknowledge");
     expect(options).toMatchObject({ method: "POST", body: "{}", headers: { "x-csrf-token": "test-csrf" } });
-    expect(app.fetch.mock.calls.some(([path]) => path.includes("approve"))).toBe(false);
+    expect(text(app.get("mission-detail"))).not.toContain("Accept reviewed drafts and continue");
+    expect(app.fetch.mock.calls.some(([path]) => path.includes("/resume"))).toBe(false);
     expect(app.timeouts.size).toBe(0);
   });
 
@@ -453,7 +482,7 @@ describe("agent mission console", () => {
     const app = setup({ missions: [mission({ status: "interrupted" })] });
     await settle();
     app.confirm.mockReturnValueOnce(false);
-    await app.click("Resume / recheck blockers");
+    await app.click("Retry interrupted work");
     expect(app.confirm.mock.calls[0][0]).toContain("unknown outcome or cost");
     expect(app.fetch).toHaveBeenCalledTimes(2);
     app.confirm.mockReturnValueOnce(false);
@@ -465,6 +494,27 @@ describe("agent mission console", () => {
     expect(app.fetch.mock.calls.at(-1)![0]).toBe("/bff/consortium/missions/m-1/cancel");
     expect(text(app.get("mission-detail"))).toContain("cancelled");
     expect(descendants(app.get("mission-detail")).filter(el => el.tagName === "button")).toHaveLength(0);
+  });
+
+  it("shows server readiness rejection without inventing acceptance and displays recorded acknowledgements", async () => {
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true })] });
+    await settle();
+    app.fetch.mockResolvedValueOnce(response({ error: "OWNER_REVIEW_NOT_READY" }, 409));
+    await app.click("Accept reviewed drafts and continue");
+    expect(app.get("note").textContent).toContain("OWNER_REVIEW_NOT_READY");
+    expect(text(app.get("mission-detail"))).not.toContain("Draft acceptance recorded:");
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({
+      status: "completed",
+      ownerAcknowledgements: [{
+        acknowledgementId: "ack-1", acknowledgedAtIso: "2026-12-05T21:00:00Z",
+        actor: { userId: "owner-1", username: "Owner" }, jobIds: ["j-root"], scope: "LOCAL_DRAFT_REVIEW_ONLY",
+      }],
+    }) }));
+    await app.click("Accept reviewed drafts and continue");
+    expect(text(app.get("mission-detail"))).toContain("Draft acceptance recorded: Owner");
+    expect(text(app.get("mission-detail"))).toContain("LOCAL_DRAFT_REVIEW_ONLY");
+    const payloads = app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST").map(([, opts]) => JSON.parse(opts.body as string));
+    expect(payloads).toEqual([{}, {}]);
   });
 
   it("pauses polling while hidden and resumes with a single timer while active", async () => {
