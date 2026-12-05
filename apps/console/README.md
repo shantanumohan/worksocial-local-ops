@@ -6,6 +6,8 @@ Minimal console:
 - `/authority` — operating mode, stop switch, honest connected/authorized/verified labels
 - `/mapping` — production bindings, adapter status (NOT_WIRED/FIXTURE), write-path evidence
 - `/roles` — A01–A30 status, last-run evidence, fixture evaluate-all
+- `/consortium` — desktop agent missions: objective/evidence, content or lead workflow, A01–A30 root role, fixture/live availability, restart-safe trace, blockers, explicit retry/resume/cancel
+- `/missions` — existing pilot staging missions (separate from consortium execution)
 - `/monitoring` — HTTP/DOM probes and form-to-CRM canaries
 - `/knowledge` — fact registry + demand/trend/FAQ/rank signals with honest support labels
 - `/seo` — page audits, SEO proposals, schema validation, fixture semantic search, gateway pilot release
@@ -15,3 +17,34 @@ Minimal console:
 - `/learning` — multi-model registry, last training metrics, proposals awaiting review
 
 Full React route map (v5 25 screens) is out of scope for this slice. No live providers. Live CMS/GBP/social/inbox/repair remain NOT_WIRED. Learning is proposals-only (no authority expansion). Model claims / HYPOTHESIS are never published truth.
+
+## Agent missions
+
+The Agent missions navigation link opens `/consortium`. Requests use the existing
+session cookie and CSRF token, including when the configured API origin is `/bff`.
+Fixture mode is the default. Live mode is selectable only when the API reports
+`runtime.liveAvailable`; availability is not evidence of successful live execution.
+
+The content/lead workflow selection labels the objective sent to the consortium;
+it does not enable publishing, outreach, or an authorization bypass. Resume only
+rechecks gates, never approves a review. Failed/interrupted retries require an
+explicit warning about unknown provider outcomes/cost. Cancellation stops future
+work, but cannot undo an in-flight provider call.
+
+An uncertain create response retains the original payload and idempotency key
+until a retry succeeds or the owner explicitly discards it after a duplicate-risk
+warning. Reads never submit missions. Polling runs only for queued/running
+missions in a visible tab, stops after read errors, and can be restarted manually.
+Review-paused missions require a manual refresh or a return to the tab to pick up
+external changes.
+
+Focused checks (from the repository root):
+
+```sh
+pnpm exec tsc -b apps/console --pretty false
+pnpm --filter @worksocial/console test
+```
+
+The tests execute the rendered client script against a minimal DOM and exercise
+the HTTP page routes. They are not browser acceptance or proof of live provider
+execution.

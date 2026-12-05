@@ -345,6 +345,7 @@ export function rolesPage(apiOrigin: string): string {
 <main>
   <section>
     <h2>Thirty-role Claude runtime (R1-04)</h2>
+    <p><a href="/consortium">Agent missions — submit an objective and inspect the consortium trace</a></p>
     <p class="muted">A01–A30 role contracts with bounded fixture evaluations. Reasoning proposes; gateway authorizes.</p>
     <p class="warn" id="temporal-warn">Checking Temporal mission wiring…</p>
     <div class="row">
