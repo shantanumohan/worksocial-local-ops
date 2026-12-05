@@ -1,5 +1,5 @@
 import type { ConsortiumMission, ConsortiumStep } from "@worksocial/workflow-worker";
-import { consortiumOwnerReviewReady } from "@worksocial/workflow-worker";
+import { consortiumOwnerReviewJobIds, consortiumOwnerReviewReady } from "@worksocial/workflow-worker";
 import type { StoredArtifactRevision } from "@worksocial/persistence";
 
 function reviewStatus(step: ConsortiumStep): string {
@@ -21,7 +21,7 @@ export function consortiumMissionView(mission: ConsortiumMission) {
     missionId: mission.missionId, objective: mission.objective, mode: mission.mode, status: mission.status, siteId, assetId,
     createdAtIso: mission.createdAtIso, updatedAtIso: mission.updatedAtIso,
     execution: mission.execution, restartSafe: mission.restartSafe, requiresAttention: mission.requiresAttention,
-    ownerReviewReady: consortiumOwnerReviewReady(mission),
+    ownerReviewReady: consortiumOwnerReviewReady(mission), ownerReviewJobIds: consortiumOwnerReviewJobIds(mission),
     ownerAcknowledgements: (mission.ownerAcknowledgements ?? []).map(({ actor, ...acknowledgement }) => ({
       ...acknowledgement, actor: { userId: actor.userId, username: actor.username },
     })),

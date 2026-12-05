@@ -125,6 +125,7 @@ import {
   createMissionEnqueueService,
   createConsortiumMissionEngine,
   ConsortiumMissionError,
+  consortiumOwnerReviewJobIds,
   type ConsortiumMissionEngine,
   type ConsortiumMission,
   type CreateConsortiumMission,
@@ -955,7 +956,25 @@ export async function handleApiRequest(
       }
       if (match && method === "POST" && match[2]) {
         const current = runtime.consortium.get(match[1]!);
-        const acknowledgeMayRunCalls = match[2] === "acknowledge" && current?.steps.some((step) =>
+        let jobIds: unknown;
+        if (match[2] === "acknowledge") {
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          for await (const chunk of req) {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+            chunks.push(buffer);
+            bytes += buffer.length;
+            if (bytes > 16000) { json(res, 413, { error: "BODY_TOO_LARGE" }, cors); return; }
+          }
+          let parsed: unknown;
+          try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+          catch { json(res, 400, { error: "INVALID_JSON" }, cors); return; }
+          jobIds = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as { jobIds?: unknown }).jobIds : undefined;
+        }
+        const reviewedJobIds = current ? consortiumOwnerReviewJobIds(current) : [];
+        const acknowledgeWouldProceed = Array.isArray(jobIds) && jobIds.length === reviewedJobIds.length &&
+          reviewedJobIds.every((jobId) => jobIds.includes(jobId));
+        const acknowledgeMayRunCalls = match[2] === "acknowledge" && acknowledgeWouldProceed && current?.steps.some((step) =>
           step.status === "queued" || (step.status === "awaiting_review" && (step.result?.output?.taskRequests.length ?? 0) > 0));
         if (current?.mode === "live" && ((match[2] === "resume" && ["interrupted", "failed", "queued"].includes(current.status)) || acknowledgeMayRunCalls)) {
           const execution = await runtime.consortiumRunner.getExecutionStatus();
@@ -966,7 +985,7 @@ export async function handleApiRequest(
         const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!)
           : match[2] === "acknowledge" ? runtime.consortium.acknowledge(match[1]!, {
             userId: auth.session.userId, username: auth.session.username, role: auth.session.role,
-          }) : runtime.consortium.cancel(match[1]!);
+          }, jobIds as string[]) : runtime.consortium.cancel(match[1]!);
         json(res, 200, { mission: consortiumMissionView(mission) }, cors);
         if (["resume", "acknowledge"].includes(match[2]!) && mission.status === "queued") runtime.consortium.start(mission.missionId);
         return;

@@ -1,5 +1,5 @@
 export {
-  createConsortiumMissionEngine, ConsortiumMissionError, consortiumOwnerReviewReady,
+  createConsortiumMissionEngine, ConsortiumMissionError, consortiumOwnerReviewReady, consortiumOwnerReviewJobIds,
   type ConsortiumMissionEngine, type ConsortiumMission, type ConsortiumStep,
   type ConsortiumStatus, type ConsortiumAttempt, type ConsortiumStepContext,
   type ConsortiumHookResult, type CreateConsortiumMission,

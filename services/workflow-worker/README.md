@@ -36,8 +36,16 @@ acceptance only when every pending review is the server-issued
 A25 decisions cannot be acknowledged. The fsynced owner event completes those
 local-review steps and permits remaining bounded reasoning to continue under the
 same execution mode, scope, depth/fanout/call limits and cost reservations. It
-never executes proposed external effects or approves content release. Repeated
-acknowledgment does not add another event or rerun completed work.
+never executes proposed external effects or approves content release.
+
+The request body must be `{ "jobIds": [...] }`: 1–30 unique job-ID UUIDs, copied from
+the mission view's `ownerReviewJobIds` (the exact awaiting job IDs, empty unless the
+mission is ready for owner review). Malformed bodies return 400
+`INVALID_ACKNOWLEDGEMENT`. A set that is not exactly the current awaiting set returns
+409 `OWNER_REVIEW_CHANGED`, so an old acknowledgement can never accept a newly
+reviewed child. Resending a set that is already recorded returns the current mission
+unchanged, even while it is running or paused at a later review; it adds no event,
+queues nothing and reruns nothing.
 
 The consortium API has a separate live-capable runner; legacy role runs remain
 fixture-default. New live work is rejected while live configuration is unavailable.

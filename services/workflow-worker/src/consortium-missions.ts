@@ -100,7 +100,7 @@ export type ConsortiumMissionEngine = {
   run(id: string): Promise<void>;
   resume(id: string): ConsortiumMission;
   cancel(id: string): ConsortiumMission;
-  acknowledge(id: string, actor: ConsortiumOwnerAcknowledgement["actor"]): ConsortiumMission;
+  acknowledge(id: string, actor: ConsortiumOwnerAcknowledgement["actor"], jobIds: string[]): ConsortiumMission;
   budget(): { limitMinor: number; committedMinor: number; availableMinor: number; unknownAttempts: number };
 };
 
@@ -116,6 +116,12 @@ export function consortiumOwnerReviewReady(mission: ConsortiumMission): boolean 
     awaiting.every((step) => step.hookState === "completed" && step.hookResult?.code === "OWNER_REVIEW_REQUIRED" &&
       step.hookResult.status === "awaiting_review" && (step.hookResult.records?.length ?? 0) > 0);
 }
+
+export function consortiumOwnerReviewJobIds(mission: ConsortiumMission): string[] {
+  return consortiumOwnerReviewReady(mission) ? mission.steps.filter((step) => step.status === "awaiting_review").map((step) => step.jobId) : [];
+}
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const sameJobIds = (a: string[], b: string[]) => a.length === b.length && b.every((id) => a.includes(id));
 
 export function createConsortiumMissionEngine(options: {
   journal: ConsortiumJournal<ConsortiumMission>;
@@ -481,14 +487,21 @@ export function createConsortiumMissionEngine(options: {
       }
       return copy(mission);
     },
-    acknowledge(id, actor) {
+    acknowledge(id, actor, jobIds) {
       requireWritable();
+      if (!Array.isArray(jobIds) || jobIds.length === 0 || jobIds.length > 30 || new Set(jobIds).size !== jobIds.length ||
+        !jobIds.every((jobId) => typeof jobId === "string" && JOB_ID.test(jobId))) {
+        throw new ConsortiumMissionError("INVALID_ACKNOWLEDGEMENT", 400, "Acceptance must name 1–30 unique reviewed job IDs");
+      }
       const mission = find(id);
+      if ((mission.ownerAcknowledgements ?? []).some((recorded) => sameJobIds(recorded.jobIds, jobIds))) return copy(mission);
       if (active.has(id)) throw new ConsortiumMissionError("MISSION_ACTIVE", 409, "Mission is still running");
-      const awaiting = mission.steps.filter((step) => step.status === "awaiting_review");
       if (!consortiumOwnerReviewReady(mission)) {
-        if (awaiting.length === 0 && (mission.ownerAcknowledgements?.length ?? 0) > 0) return copy(mission);
         throw new ConsortiumMissionError("OWNER_REVIEW_NOT_READY", 409, "Only independently reviewed saved local drafts can be acknowledged; missing or rejected A25 review cannot be bypassed");
+      }
+      const awaiting = mission.steps.filter((step) => step.status === "awaiting_review");
+      if (!sameJobIds(awaiting.map((step) => step.jobId), jobIds)) {
+        throw new ConsortiumMissionError("OWNER_REVIEW_CHANGED", 409, "The drafts awaiting review changed; read the current drafts before accepting");
       }
       const acknowledgement: ConsortiumOwnerAcknowledgement = {
         acknowledgementId: randomUUID(), acknowledgedAtIso: now(),

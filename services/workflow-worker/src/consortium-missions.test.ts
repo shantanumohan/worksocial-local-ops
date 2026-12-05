@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClaudeRunner, type RoleJobRequest, type RoleJobResult } from "@worksocial/claude-runner";
 import { createFileArtifactStore, createFileConsortiumJournal } from "@worksocial/persistence";
 import { RoleRunStatus, compileInputPackage, getAgentRoleContract, type AgentRoleId, type TypedTaskRequest } from "@worksocial/domain";
-import { createConsortiumMissionEngine, consortiumOwnerReviewReady, type ConsortiumMission } from "./consortium-missions.js";
+import { createConsortiumMissionEngine, consortiumOwnerReviewJobIds, consortiumOwnerReviewReady, type ConsortiumMission } from "./consortium-missions.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -206,7 +206,7 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(engine.get(mission.missionId)?.status).toBe("blocked");
     expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("REVIEW_REJECTED");
     expect(runner.enqueue).toHaveBeenCalledOnce();
-    expect(() => engine.acknowledge(mission.missionId, { userId: "owner", username: "owner", role: "owner" })).toThrow("cannot be bypassed");
+    expect(() => engine.acknowledge(mission.missionId, { userId: "owner", username: "owner", role: "owner" }, [mission.steps[0]!.jobId])).toThrow("cannot be bypassed");
   });
 
   it("holds unknown live reservations across restart and refuses calls beyond the cap", async () => {
@@ -326,7 +326,9 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(engine.budget()).toMatchObject({ committedMinor: 100, unknownAttempts: 1 });
     const actor = { userId: "actual-owner", username: "owner", role: "owner" };
     const credentialSentinel = "session-credential-sentinel";
-    engine.acknowledge(mission.missionId, { ...actor, sessionId: credentialSentinel } as typeof actor);
+    const reviewedJobIds = consortiumOwnerReviewJobIds(engine.get(mission.missionId)!);
+    expect(reviewedJobIds).toEqual([mission.steps[0]!.jobId]);
+    engine.acknowledge(mission.missionId, { ...actor, sessionId: credentialSentinel } as typeof actor, reviewedJobIds);
     const acknowledged = createFileConsortiumJournal<ConsortiumMission>(dir).read()[0]!;
     expect(acknowledged.ownerAcknowledgements?.[0]).toMatchObject({
       actor, jobIds: [mission.steps[0]!.jobId], scope: "LOCAL_DRAFT_REVIEW_ONLY",
@@ -338,11 +340,11 @@ describe("FILE_JOURNAL consortium missions", () => {
     await engine.run(mission.missionId);
     expect(engine.get(mission.missionId)?.status).toBe("completed");
     expect(engine.get(mission.missionId)?.steps.map((s) => [s.roleId, s.attempts.length, s.depth])).toEqual([["A27", 1, 0], ["A29", 1, 1]]);
-    engine.acknowledge(mission.missionId, actor); await engine.run(mission.missionId);
+    engine.acknowledge(mission.missionId, actor, reviewedJobIds); await engine.run(mission.missionId);
     expect(engine.get(mission.missionId)?.ownerAcknowledgements).toHaveLength(1);
     expect(engine.budget()).toMatchObject({ committedMinor: 200, unknownAttempts: 2 });
     const restarted = setup(dir);
-    restarted.engine.acknowledge(mission.missionId, actor); await restarted.engine.run(mission.missionId);
+    restarted.engine.acknowledge(mission.missionId, actor, reviewedJobIds); await restarted.engine.run(mission.missionId);
     expect(restarted.runner.enqueue).not.toHaveBeenCalled();
     expect(restarted.engine.budget()).toMatchObject({ committedMinor: 200, unknownAttempts: 2 });
     expect(runner.enqueue).toHaveBeenCalledTimes(2);
@@ -383,5 +385,52 @@ describe("FILE_JOURNAL consortium missions", () => {
       expect(collected.filter((c) => c.objective === mission.objective).map((c) => c.contextId).sort())
         .toEqual(mission.steps.map((step) => step.jobId).sort());
     }
+  });
+  it("binds acceptance to the exact reviewed jobs so a replayed acceptance never approves a later child", async () => {
+    const dir = directory();
+    const runner = worker((request, result) => {
+      const reported = { ...result, executionMode: "live_cli" as const, costKind: "unknown" as const, costMinor: 0 };
+      if (request.envelope.roleId !== "A27") return reported;
+      const escalated = branch(reported, [task("A27", "A28", "next", null)], "escalation");
+      return { ...escalated, status: RoleRunStatus.AWAITING_REVIEW, output: { ...escalated.output!, status: "needs_review" } };
+    });
+    const { engine } = setup(dir, runner, { collectEvidence: recordedFixtureEvidence(dir), onStepCompleted: async (context) => ["A27", "A28"].includes(context.envelope.roleId) ? {
+      status: "awaiting_review", code: "OWNER_REVIEW_REQUIRED", records: [{ kind: "reply_draft", id: `local-${context.envelope.roleId}` }],
+    } : {} });
+    const actor = { userId: "owner-id", username: "owner", role: "administrator" };
+    const mission = create(engine, { rootRoleId: "A27", mode: "live" }); await engine.run(mission.missionId);
+    const firstJobIds = consortiumOwnerReviewJobIds(engine.get(mission.missionId)!);
+    expect(firstJobIds).toEqual([mission.steps[0]!.jobId]);
+    expect(() => engine.acknowledge(mission.missionId, actor, [])).toThrow("1–30 unique");
+    expect(() => engine.acknowledge(mission.missionId, actor, [firstJobIds[0]!, firstJobIds[0]!])).toThrow("1–30 unique");
+    expect(() => engine.acknowledge(mission.missionId, actor, ["not-a-job-id"])).toThrow("1–30 unique");
+    expect(() => engine.acknowledge(mission.missionId, actor, ["00000000-0000-4000-8000-000000000000"])).toThrow("read the current drafts");
+    engine.acknowledge(mission.missionId, actor, firstJobIds); await engine.run(mission.missionId);
+    const reviewed = engine.get(mission.missionId)!;
+    const child = reviewed.steps.find((step) => step.roleId === "A28")!;
+    expect(reviewed.status).toBe("awaiting_review");
+    expect(child.status).toBe("awaiting_review");
+    expect(consortiumOwnerReviewJobIds(reviewed)).toEqual([child.jobId]);
+    const calls = vi.mocked(runner.enqueue).mock.calls.length;
+    const replayed = engine.acknowledge(mission.missionId, actor, firstJobIds);
+    expect(replayed.status).toBe("awaiting_review");
+    expect(replayed.ownerAcknowledgements).toHaveLength(1);
+    expect(replayed.steps.find((step) => step.jobId === child.jobId)).toMatchObject({ status: "awaiting_review" });
+    expect(replayed.steps.find((step) => step.jobId === child.jobId)?.ownerAcknowledgementId).toBeUndefined();
+    expect(consortiumOwnerReviewJobIds(replayed)).toEqual([child.jobId]);
+    await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.status).toBe("awaiting_review");
+    expect(vi.mocked(runner.enqueue).mock.calls.length).toBe(calls);
+    let rejected: unknown;
+    try { engine.acknowledge(mission.missionId, actor, [...firstJobIds, child.jobId]); } catch (error) { rejected = error; }
+    expect(rejected).toMatchObject({ code: "OWNER_REVIEW_CHANGED", statusCode: 409 });
+    expect(engine.get(mission.missionId)?.ownerAcknowledgements).toHaveLength(1);
+    engine.acknowledge(mission.missionId, actor, [child.jobId]);
+    expect(engine.get(mission.missionId)?.ownerAcknowledgements?.map((entry) => entry.jobIds)).toEqual([firstJobIds, [child.jobId]]);
+    await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.status).toBe("completed");
+    expect(engine.acknowledge(mission.missionId, actor, [child.jobId]).ownerAcknowledgements).toHaveLength(2);
+    expect(engine.acknowledge(mission.missionId, actor, firstJobIds).ownerAcknowledgements).toHaveLength(2);
+    expect(vi.mocked(runner.enqueue).mock.calls.length).toBe(calls);
   });
 });
