@@ -964,7 +964,7 @@ export async function handleApiRequest(
         }
         const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!)
           : match[2] === "acknowledge" ? runtime.consortium.acknowledge(match[1]!, {
-            userId: auth.session.userId, username: auth.session.username, sessionId: auth.session.sessionId,
+            userId: auth.session.userId, username: auth.session.username, role: auth.session.role,
           }) : runtime.consortium.cancel(match[1]!);
         json(res, 200, { mission: consortiumMissionView(mission) }, cors);
         if (["resume", "acknowledge"].includes(match[2]!) && mission.status === "queued") runtime.consortium.start(mission.missionId);

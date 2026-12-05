@@ -42,7 +42,7 @@ export type ConsortiumStep = {
 export type ConsortiumOwnerAcknowledgement = {
   acknowledgementId: string;
   acknowledgedAtIso: string;
-  actor: { userId: string; username: string; sessionId: string };
+  actor: { userId: string; username: string; role: string };
   jobIds: string[];
   scope: "LOCAL_DRAFT_REVIEW_ONLY";
 };
@@ -123,7 +123,7 @@ export function createConsortiumMissionEngine(options: {
   runner: ClaudeRunner;
   siteId?: string;
   assetId?: string;
-  collectEvidence?: (input: { roleId: AgentRoleId; objective: string; ownerEvidenceText: string; delegatedObjective: string; siteId: string; assetId: string }) => ArtifactRevisionRef[];
+  collectEvidence?: (input: { roleId: AgentRoleId; objective: string; ownerEvidenceText: string; delegatedObjective: string; siteId: string; assetId: string; contextId: string }) => ArtifactRevisionRef[];
   onStepCompleted?: (context: ConsortiumStepContext) => Promise<ConsortiumHookResult>;
 }): ConsortiumMissionEngine {
   const missions = options.journal.read();
@@ -146,6 +146,14 @@ export function createConsortiumMissionEngine(options: {
     try { options.journal.write(missions); }
     catch (error) { persistenceFailed = true; throw error; }
   };
+  let scrubbedCredentials = false;
+  for (const mission of missions) {
+    for (const { actor } of mission.ownerAcknowledgements ?? []) {
+      const legacy = actor as typeof actor & { sessionId?: string };
+      if ("sessionId" in legacy) { delete legacy.sessionId; legacy.role ??= "unrecorded"; scrubbedCredentials = true; }
+    }
+  }
+  if (scrubbedCredentials) options.journal.write(missions);
   for (const mission of missions) {
     let interrupted = mission.status === "running" || mission.status === "queued";
     for (const step of mission.steps) {
@@ -319,9 +327,10 @@ export function createConsortiumMissionEngine(options: {
       const limits = getAgentRoleContract(task.toRoleId).resourceLimits;
       const refs = task.inputArtifactIds.map((id) => evidence.get(id)!);
       const ownerSource = JSON.parse(mission.steps[0]!.inputRefs[0]!.content!) as { ownerProvidedEvidenceText: string };
+      const childJobId = randomUUID();
       const scoped = options.collectEvidence?.({
         roleId: task.toRoleId, objective: mission.objective, ownerEvidenceText: ownerSource.ownerProvidedEvidenceText,
-        delegatedObjective: task.objective, siteId: parent.envelope.siteId, assetId: parent.envelope.assetId,
+        delegatedObjective: task.objective, siteId: parent.envelope.siteId, assetId: parent.envelope.assetId, contextId: childJobId,
       }) ?? [];
       for (const ref of scoped) {
         if (!refs.some((existing) => existing.artifactId === ref.artifactId)) {
@@ -329,7 +338,7 @@ export function createConsortiumMissionEngine(options: {
         }
       }
       const envelope: JobEnvelope = {
-        ...parent.envelope, jobId: randomUUID(), roleId: task.toRoleId, inputArtifactIds: refs.map((r) => r.artifactId),
+        ...parent.envelope, jobId: childJobId, roleId: task.toRoleId, inputArtifactIds: refs.map((r) => r.artifactId),
         maxAttempts: Math.min(parent.envelope.maxAttempts, limits.maxAttempts),
         deadlineSeconds: Math.min(parent.envelope.deadlineSeconds, limits.maxDeadlineSeconds),
         idempotencyKey: `${parent.envelope.idempotencyKey}/${task.requestId}`, expectedOutcome: task.objective,
@@ -416,7 +425,7 @@ export function createConsortiumMissionEngine(options: {
       const refs = [scopedRef(evidence, envelope)];
       for (const ref of options.collectEvidence?.({
         roleId: rootRoleId, objective: input.objective, ownerEvidenceText: input.evidenceText ?? "",
-        delegatedObjective: input.objective, siteId: envelope.siteId, assetId: envelope.assetId,
+        delegatedObjective: input.objective, siteId: envelope.siteId, assetId: envelope.assetId, contextId: envelope.jobId,
       }) ?? []) {
         refs.push({ ...ref, allowedGrantIds: [...ref.allowedGrantIds, envelope.capabilityGrantId] });
       }
@@ -482,7 +491,8 @@ export function createConsortiumMissionEngine(options: {
         throw new ConsortiumMissionError("OWNER_REVIEW_NOT_READY", 409, "Only independently reviewed saved local drafts can be acknowledged; missing or rejected A25 review cannot be bypassed");
       }
       const acknowledgement: ConsortiumOwnerAcknowledgement = {
-        acknowledgementId: randomUUID(), acknowledgedAtIso: now(), actor: copy(actor),
+        acknowledgementId: randomUUID(), acknowledgedAtIso: now(),
+        actor: { userId: actor.userId, username: actor.username, role: actor.role },
         jobIds: awaiting.map((step) => step.jobId), scope: "LOCAL_DRAFT_REVIEW_ONLY",
       };
       mission.ownerAcknowledgements = [...mission.ownerAcknowledgements ?? [], acknowledgement];

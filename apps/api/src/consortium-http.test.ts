@@ -112,7 +112,7 @@ describe("consortium mission HTTP", () => {
   });
 
   it.each(["A13", "A27", "A01"] as const)("saves actual reviewed %s draft bytes and exposes only mission-scoped immutable content", async (rootRoleId) => {
-    await withApi(async (base, runtime, _dir, headers) => {
+    await withApi(async (base, runtime, dir, headers) => {
       const writerRole = rootRoleId === "A01" ? "A13" : rootRoleId;
       const inbound = runtime.inbox.ingestInbound({
         providerThreadId: "owner-real-inquiry", customerDisplayName: "Owner entered lead",
@@ -143,11 +143,13 @@ describe("consortium mission HTTP", () => {
       await runtime.consortium.run(id);
       const result = await fetch(`${base}/consortium/missions/${id}`, { headers });
       const view = await result.json() as { mission: {
-        status: string; ownerReviewReady: boolean; records: Array<{ kind: string; id: string }>;
+        status: string; siteId: string; assetId: string; ownerReviewReady: boolean; records: Array<{ kind: string; id: string }>;
         deliverables: Array<{ artifactId: string; revision: string; roleId: string }>;
         steps: Array<Record<string, unknown>>;
       } };
       expect(view.mission.status).toBe("awaiting_review");
+      expect(view.mission.siteId).toBe("worksocial");
+      expect(view.mission.assetId).toBe(rootRoleId === "A27" ? inbound.conversation.conversationId : "owner-content-target");
       expect(view.mission.ownerReviewReady).toBe(true);
       expect(view.mission.records).toHaveLength(1);
       expect(view.mission.records[0]?.kind).toBe(writerRole === "A13" ? "article_draft" : "reply_draft");
@@ -193,6 +195,15 @@ describe("consortium mission HTTP", () => {
       expect(acknowledgements?.[0]?.actor.username).toBe("owner");
       expect(acknowledgements?.[0]?.actor.userId).not.toBe("forged-id");
       expect(acknowledgements?.[0]?.scope).toBe("LOCAL_DRAFT_REVIEW_ONLY");
+      expect(acknowledgements?.[0]?.actor.role).toBe(LocalRole.ADMINISTRATOR);
+      expect(acknowledgements?.[0]?.actor).not.toHaveProperty("sessionId");
+      const rawJournal = readFileSync(join(dir, "consortium-missions.json"), "utf8");
+      const sessionCredential = decodeURIComponent(headers.cookie!.split("=")[1]!);
+      expect(rawJournal.includes("sessionId")).toBe(false);
+      expect(rawJournal.includes(sessionCredential)).toBe(false);
+      expect(rawJournal.includes(headers["x-csrf-token"]!)).toBe(false);
+      const ackView = await ack.json() as { mission: { ownerAcknowledgements: Array<{ actor: Record<string, unknown> }> } };
+      expect(Object.keys(ackView.mission.ownerAcknowledgements[0]!.actor).sort()).toEqual(["userId", "username"]);
       const repeated = await post(base, `/consortium/missions/${id}/acknowledge`, headers);
       expect(repeated.status).toBe(200);
       expect(vi.mocked(runtime.consortiumRunner.enqueue)).toHaveBeenCalledTimes(callCount);
