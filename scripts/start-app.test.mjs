@@ -232,6 +232,42 @@ test("configured consortium live mode never enables legacy role controls outside
   }
 });
 
+test("external document and preview iframe navigation can open console pages, never API sessions", async () => {
+  const allocated = await ports();
+  const app = await startApp({ env: envFor(allocated) });
+  try {
+    for (const destination of ["document", "iframe"]) {
+      const headers = {
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": destination,
+      };
+      for (const method of ["GET", "HEAD"]) {
+        const page = await exchange(allocated.port, "/consortium", { method, headers });
+        assert.equal(page.status, 200);
+        assert.ok(page.headers["content-type"].includes("text/html"));
+        const api = await exchange(allocated.port, "/bff/auth/session", { method, headers });
+        assert.equal(api.status, 403);
+      }
+      assert.equal((await exchange(allocated.port, "/consortium", {
+        method: "POST", headers, body: "{}",
+      })).status, 403);
+      assert.equal((await exchange(allocated.port, "/consortium", {
+        headers: { ...headers, origin: "https://untrusted.example" },
+      })).status, 403);
+    }
+    for (const headers of [
+      { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "document" },
+      { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "empty" },
+      { "sec-fetch-site": "cross-site" },
+    ]) {
+      assert.equal((await exchange(allocated.port, "/consortium", { headers })).status, 403);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test("HTTPS public origin gains Secure cookies and exactly rewrites origin without trusting forwarded headers", async () => {
   const allocated = await ports();
   const observed = [];
