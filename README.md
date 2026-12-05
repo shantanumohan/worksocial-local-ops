@@ -2,6 +2,68 @@
 
 Local WorkSocial operations monorepo (repository: `worksocial-local-ops`).
 
+## Run the app on one origin
+
+With the pinned Node version and pnpm installed, run `pnpm install --frozen-lockfile`
+then `pnpm start:app`. The command builds tracked source, starts the API and
+console on loopback, and serves the console at `http://localhost:3000` with
+same-origin API calls under `/bff`. No temporary proxy or new dependency is needed.
+This single-process launcher uses the local durable mission engine; it does not
+connect a Temporal cluster or start the separate supervisor.
+
+For anything beyond a local fixture session, set these through the host's
+environment/secrets controls before starting:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Front listener port; default 3000. |
+| `WORKSOCIAL_PUBLIC_ORIGIN` | Exact browser origin, including scheme and nondefault port. Defaults to `http://localhost:3000` (or the selected local `PORT`). For a TLS-terminating host, set its actual HTTPS origin. |
+| `WORKSOCIAL_STATE_DIR` | Persistent, private local state directory outside the checkout and sync folders. Defaults to the existing platform-specific WorkSocial state location. |
+| `WORKSOCIAL_OWNER_PASSWORD` | Explicit owner bootstrap/login credential. Public origins require at least 16 characters, at least three of lowercase/uppercase/digit/symbol, and no common default-password wording. |
+| `WORKSOCIAL_API_PORT` | Internal loopback API port; default 8787. |
+| `WORKSOCIAL_CONSOLE_PORT` | Internal loopback console port; default 8788. All three ports must differ. |
+| `WORKSOCIAL_MODEL_TRANSPORT` | Set explicitly to `anthropic_http` to configure HTTP reasoning. |
+| `WORKSOCIAL_ANTHROPIC_MODEL` | Explicit valid Anthropic model ID; no implicit model fallback. |
+| `ANTHROPIC_API_KEY` | Runtime provider credential, supplied only through secrets/environment. |
+| `WORKSOCIAL_CLAUDE_FIXTURE` | Set to `1` to force fixtures, even with complete model configuration. |
+
+The launcher forces fixture-only execution unless the HTTP transport, explicit
+model, provider key, and strong explicit owner credential are all configured.
+Configuration alone does not verify provider access and startup makes no model
+requests. Any live test still needs an approved spending limit; token limits and
+budget reservations are not an invoiced-dollar cap. External publishing, sending,
+and CRM mutations remain governed by existing policy/review gates.
+Live configuration enables only the separate consortium runner behind its
+durable mission budget journal. The launcher leaves the legacy live flag unset,
+so older role-run/evaluate controls remain fixtures even when model credentials
+are configured. An explicitly supplied legacy flag value of `0` is not forwarded.
+
+A loopback public origin listens only on loopback. A nonloopback public origin
+listens on all IPv4 interfaces and **refuses startup** with missing/default/weak
+owner credentials. Use HTTPS at the public reverse proxy; HTTPS-configured
+origins receive `Secure` session cookies. Never expose the internal API/console
+ports. Forward the configured public `Host` unchanged: the launcher rejects
+other hosts and origins, ignores forwarded-host/proto headers, and requires the
+exact public `Origin` for mutations before rewriting the API's loopback origin.
+Cookies retain `HttpOnly` and `SameSite` protections, and API CSRF checks still apply.
+External links and preview iframes may open console HTML pages through safe
+GET/HEAD document navigation. This exception never applies to `/bff` API routes,
+cross-origin fetches, requests with an untrusted `Origin`, or unsafe methods.
+
+On reused state, the supplied credential must match the existing active owner.
+Changing an environment variable does **not** rotate an existing password:
+startup refuses a mismatch without resetting credentials or deleting data.
+Corrupt or unsupported identity state is also refused. Keep a protected backup
+and use a separate fresh state directory for synthetic tests; never delete
+existing state to bypass authentication.
+
+`SIGINT`/`SIGTERM` stops the public listener and both internal servers. Durable
+in-flight work may be marked interrupted after restart; do not assume a stopped
+provider request had zero cost or blindly replay it. Run `pnpm test:start-app`
+for HTTP/auth/origin/shutdown smoke tests. These tests use synthetic state and
+make no provider calls. `pnpm test:unit` includes these smoke tests and the console
+test suite.
+
 **Not production-activated.** No live providers, credentials, schedules, website changes, CRM writes, or customer replies. External effects: none.
 
 ## What is real (R1-01 → R1-10 + learning)
@@ -171,7 +233,7 @@ Local WorkSocial operations monorepo (repository: `worksocial-local-ops`).
 | Area | Status |
 |------|--------|
 | Temporal runtime / durable workflows | **bindable** — default **`NOT_WIRED`** without `TEMPORAL_ADDRESS`; CI compose + SDK prove wired path; prod mTLS / Windows Temporal still **NOT_WIRED** (see `docs/product/temporal-binding.md`) |
-| Live Claude Code CLI fleet | optional; default **fixture** (`WORKSOCIAL_CLAUDE_FIXTURE` unset/`1`) |
+| Live Claude Code CLI fleet | optional; API legacy role routes (`/roles/run`, `/roles/evaluate-fixture`) are **always fixture**; only journaled, budget-capped consortium missions can run live |
 | Full console React routes (v5 25 screens) | progressive HTML: activation → connections → sites → missions → review → evidence (+ prior diagnostic pages). Not full React. |
 | Live OAuth / provider connections | **excluded** — fixture/NOT_WIRED scaffolds; GSC/GA4 LIVE only with credentials |
 | Live Zoho / CMS / booking mutations | **excluded** — fixture canary / fixture SEO/content/inbox lead / fixture repair / staging CMS **simulator** only |
@@ -227,7 +289,7 @@ pnpm test:security                                               # ownership / a
 
 VS Code tasks: **WorkSocial: Start / Stop / Diagnostics / Test Local Operations** → supervisor CLI.
 
-Optional env: `WORKSOCIAL_SYNC_DENY`, `WORKSOCIAL_STATE_DIR`, `WORKSOCIAL_DATA_HOME`, `WORKSOCIAL_HOST_ID`, `WORKSOCIAL_API_PORT`, `WORKSOCIAL_CONSOLE_PORT`, `WORKSOCIAL_OWNER_PASSWORD`, `WORKSOCIAL_CLAUDE_CLI`, `WORKSOCIAL_CLAUDE_FIXTURE` (`0` to allow live CLI when present), `WORKSOCIAL_PLAYWRIGHT` (`1` to acknowledge optional Playwright install — still unbound/`NOT_WIRED` without URL), `WORKSOCIAL_PROBE_ALLOWED_HOSTS` (comma-separated public hostnames required for live HTTP probes; loopback/private rejected).
+Optional env: `WORKSOCIAL_SYNC_DENY`, `WORKSOCIAL_STATE_DIR`, `WORKSOCIAL_DATA_HOME`, `WORKSOCIAL_HOST_ID`, `WORKSOCIAL_API_PORT`, `WORKSOCIAL_CONSOLE_PORT`, `WORKSOCIAL_OWNER_PASSWORD`, `WORKSOCIAL_CLAUDE_CLI`, `WORKSOCIAL_CLAUDE_FIXTURE` (`1` forces fixture everywhere, including consortium missions; `0` has no effect on API legacy role routes, which are always fixture), `WORKSOCIAL_PLAYWRIGHT` (`1` to acknowledge optional Playwright install — still unbound/`NOT_WIRED` without URL), `WORKSOCIAL_PROBE_ALLOWED_HOSTS` (comma-separated public hostnames required for live HTTP probes; loopback/private rejected).
 
 ## Workspace vs database (OneDrive note)
 

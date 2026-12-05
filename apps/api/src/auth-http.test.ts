@@ -69,6 +69,59 @@ async function withServer(
 }
 
 describe("api identity HTTP", () => {
+  it("dispatches the commander to a specialist and persists both run histories", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ws-api-consortium-"));
+    dirs.push(dir);
+    await withServer(dir, async (base) => {
+      const login = await fetch(`${base}/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({ username: "owner", password: "test-password" }),
+      });
+      const { csrfToken } = await login.json() as { csrfToken: string };
+      const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+      const headers = {
+        "content-type": "application/json",
+        origin: base,
+        cookie,
+        "x-csrf-token": csrfToken,
+      };
+      const response = await fetch(`${base}/roles/run`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ roleId: "A01", trigger: "owner_goal" }),
+      });
+      expect(response.status).toBe(200);
+      const body = await response.json() as {
+        delegation: {
+          restartSafe: boolean;
+          status: string;
+          runs: Array<{ roleId: string; jobId: string; parentJobId: string | null }>;
+        };
+      };
+      expect(body.delegation.status).toBe("awaiting_review");
+      expect(body.delegation.restartSafe).toBe(false);
+      expect(body.delegation.runs.map((run) => run.roleId)).toEqual(["A01", "A12"]);
+      expect(body.delegation.runs[1]!.parentJobId).toBe(body.delegation.runs[0]!.jobId);
+      const stateResponse = await fetch(`${base}/roles/state`, { headers });
+      const state = await stateResponse.json() as {
+        roles: Array<{ roleId: string; runCount: number; lastStatus: string }>;
+        recentRuns: Array<{ roleId: string }>;
+      };
+      expect(state.recentRuns.map((run) => run.roleId)).toEqual(["A12", "A01"]);
+      expect(state.roles.find((role) => role.roleId === "A12"))
+        .toMatchObject({ runCount: 1, lastStatus: "awaiting_review" });
+      const denied = await fetch(`${base}/roles/run`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ roleId: "A01", attemptUnauthorizedEffect: true }),
+      });
+      const denial = await denied.json() as { delegation: { runs: unknown[]; status: string } };
+      expect(denial.delegation.status).toBe("failed");
+      expect(denial.delegation.runs).toHaveLength(1);
+    });
+  });
+
   it("requires login for authority state and enforces stop switch on writes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ws-api-"));
     dirs.push(dir);
