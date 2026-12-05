@@ -315,6 +315,12 @@ describe("agent mission console", () => {
     expect(payload.assetId).toBe("conv-real");
     expect(payload.idempotencyKey).toBe("request-2");
     expect(payload.objective).toBe("Lead workflow: Prepare follow-up for review");
+    expect(app.get("mission-workflow").value).toBe("custom");
+    expect(app.get("mission-asset").value).toBe("");
+    expect(app.get("mission-conversation").value).toBe("");
+    expect(app.get("conversation-note").textContent).toContain("No conversation selected for the next mission");
+    expect(app.get("manual-note").textContent).toContain("Previously saved manual entries remain in Inbox");
+    expect(app.get("manual-note").textContent).not.toContain("Conversation selected for your mission");
   });
 
   it("keeps manual-entry retries independent and blocks mission creation until outcome resolves", async () => {
@@ -373,6 +379,21 @@ describe("agent mission console", () => {
     expect(app.get("note").textContent).toContain("Invalid objective");
     expect(app.get("btn-create").textContent).toBe("Create mission");
     expect(app.get("mission-objective").disabled).toBe(false);
+  });
+
+  it("displays reported target scope safely and distinguishes absent scope from unreported scope", async () => {
+    const payload = '<img src=x onerror="alert(1)">';
+    const scoped = setup({ missions: [mission({ siteId: "site-123", assetId: payload })] });
+    await settle();
+    expect(text(scoped.get("mission-detail"))).toContain("Target site: site-123");
+    expect(text(scoped.get("mission-detail"))).toContain("Target conversation / asset: " + payload);
+    const empty = setup({ missions: [mission({ siteId: null, assetId: null })] });
+    await settle();
+    expect(text(empty.get("mission-detail"))).toContain("Target site: not supplied");
+    expect(text(empty.get("mission-detail"))).toContain("Target conversation / asset: not supplied");
+    const unknown = setup({ missions: [mission()] });
+    await settle();
+    expect(text(unknown.get("mission-detail"))).toContain("Target conversation / asset: not reported by API");
   });
 
   it("renders hostile objective/trace/blockers strictly as text and parent links as local anchors", async () => {
