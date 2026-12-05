@@ -16,8 +16,9 @@ function metadata(step: ConsortiumStep, artifact: StoredArtifactRevision) {
   };
 }
 export function consortiumMissionView(mission: ConsortiumMission) {
+  const { siteId, assetId } = mission.steps[0]!.envelope;
   return {
-    missionId: mission.missionId, objective: mission.objective, mode: mission.mode, status: mission.status,
+    missionId: mission.missionId, objective: mission.objective, mode: mission.mode, status: mission.status, siteId, assetId,
     createdAtIso: mission.createdAtIso, updatedAtIso: mission.updatedAtIso,
     execution: mission.execution, restartSafe: mission.restartSafe, requiresAttention: mission.requiresAttention,
     ownerReviewReady: consortiumOwnerReviewReady(mission),

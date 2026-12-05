@@ -206,7 +206,7 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(engine.get(mission.missionId)?.status).toBe("blocked");
     expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("REVIEW_REJECTED");
     expect(runner.enqueue).toHaveBeenCalledOnce();
-    expect(() => engine.acknowledge(mission.missionId, { userId: "owner", username: "owner", sessionId: "session" })).toThrow("cannot be bypassed");
+    expect(() => engine.acknowledge(mission.missionId, { userId: "owner", username: "owner", role: "owner" })).toThrow("cannot be bypassed");
   });
 
   it("holds unknown live reservations across restart and refuses calls beyond the cap", async () => {
@@ -324,12 +324,16 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(consortiumOwnerReviewReady(engine.get(mission.missionId)!)).toBe(true);
     expect(runner.enqueue).toHaveBeenCalledOnce();
     expect(engine.budget()).toMatchObject({ committedMinor: 100, unknownAttempts: 1 });
-    const actor = { userId: "actual-owner", username: "owner", sessionId: "authenticated-session" };
-    engine.acknowledge(mission.missionId, actor);
+    const actor = { userId: "actual-owner", username: "owner", role: "owner" };
+    const credentialSentinel = "session-credential-sentinel";
+    engine.acknowledge(mission.missionId, { ...actor, sessionId: credentialSentinel } as typeof actor);
     const acknowledged = createFileConsortiumJournal<ConsortiumMission>(dir).read()[0]!;
     expect(acknowledged.ownerAcknowledgements?.[0]).toMatchObject({
       actor, jobIds: [mission.steps[0]!.jobId], scope: "LOCAL_DRAFT_REVIEW_ONLY",
     });
+    const rawJournal = readFileSync(join(dir, "consortium-missions.json"), "utf8");
+    expect(rawJournal.includes("sessionId")).toBe(false);
+    expect(rawJournal.includes(credentialSentinel)).toBe(false);
     expect(acknowledged.status).toBe("queued");
     await engine.run(mission.missionId);
     expect(engine.get(mission.missionId)?.status).toBe("completed");
@@ -342,5 +346,42 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(restarted.runner.enqueue).not.toHaveBeenCalled();
     expect(restarted.engine.budget()).toMatchObject({ committedMinor: 200, unknownAttempts: 2 });
     expect(runner.enqueue).toHaveBeenCalledTimes(2);
+  });
+  it("scrubs a session ID persisted by an earlier acknowledgement record when the journal loads", () => {
+    const dir = directory();
+    const first = setup(dir);
+    const mission = create(first.engine);
+    const stored = createFileConsortiumJournal<ConsortiumMission>(dir).read();
+    stored[0]!.ownerAcknowledgements = [{
+      acknowledgementId: "legacy-ack", acknowledgedAtIso: new Date().toISOString(), jobIds: [mission.steps[0]!.jobId],
+      scope: "LOCAL_DRAFT_REVIEW_ONLY", actor: { userId: "u", username: "owner", sessionId: "legacy-session-sentinel" } as never,
+    }];
+    createFileConsortiumJournal<ConsortiumMission>(dir).write(stored);
+    const restarted = setup(dir);
+    const raw = readFileSync(join(dir, "consortium-missions.json"), "utf8");
+    expect(raw.includes("sessionId")).toBe(false);
+    expect(raw.includes("legacy-session-sentinel")).toBe(false);
+    expect(restarted.engine.get(mission.missionId)?.ownerAcknowledgements?.[0]?.actor).toEqual({ userId: "u", username: "owner", role: "unrecorded" });
+  });
+
+  it("gives every evidence collection a stable per-job context so same-asset missions never share state", async () => {
+    const dir = directory();
+    const collected: Array<{ roleId: string; objective: string; assetId: string; contextId: string }> = [];
+    const runner = worker((request, result) => request.envelope.roleId === "A01" ? branch(result, [task("A01", "A19", "next", null)]) : result);
+    const { engine } = setup(dir, runner, { collectEvidence: (input) => {
+      collected.push({ roleId: input.roleId, objective: input.objective, assetId: input.assetId, contextId: input.contextId });
+      return recordedFixtureEvidence(dir)(input);
+    } });
+    const first = create(engine, { objective: "First goal", idempotencyKey: "first", assetId: "shared-asset" });
+    const second = create(engine, { objective: "Second goal", idempotencyKey: "second", assetId: "shared-asset" });
+    await Promise.all([engine.run(first.missionId), engine.run(second.missionId)]);
+    const missions = [first, second].map((m) => engine.get(m.missionId)!);
+    expect(missions.every((m) => m.status === "completed" && m.steps.length === 2)).toBe(true);
+    expect(collected).toHaveLength(4);
+    expect(new Set(collected.map((c) => c.contextId)).size).toBe(4);
+    for (const mission of missions) {
+      expect(collected.filter((c) => c.objective === mission.objective).map((c) => c.contextId).sort())
+        .toEqual(mission.steps.map((step) => step.jobId).sort());
+    }
   });
 });
