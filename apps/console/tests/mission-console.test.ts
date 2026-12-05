@@ -154,6 +154,9 @@ describe("agent mission console", () => {
     expect(page.match(/<option value="A\d\d">/g)).toHaveLength(30);
     expect(page).toContain("Content workflow");
     expect(page).toContain("Lead workflow");
+    expect(page).toContain("Live mode sends your objective and selected evidence/customer text to the configured AI provider and consumes budget.");
+    expect(page).toContain("It does not send messages to customers or publish content.");
+    expect(page).toContain("Fixture mode does not send input to the AI provider, consume live-call budget");
 
     const server = startConsoleServer({ port: 0, apiOrigin: "/bff" });
     server.listen(0, "127.0.0.1");
