@@ -24,6 +24,8 @@ The Agent missions navigation link opens `/consortium`. Requests use the existin
 session cookie and CSRF token, including when the configured API origin is `/bff`.
 Fixture mode is the default. Live mode is selectable only when the API reports
 `runtime.liveAvailable`; availability is not evidence of successful live execution.
+When supplied, `runtime.budget` is shown in minor units with committed/available
+amounts and unknown-outcome attempts; no currency or unreported balance is assumed.
 
 The content/lead workflow selection labels the objective sent to the consortium;
 it does not enable publishing, outreach, or an authorization bypass. Resume only

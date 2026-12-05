@@ -56,6 +56,7 @@ export const MISSION_MARKUP = `
         <button id="btn-refresh" type="button" class="secondary">Refresh missions</button>
       </div>
       <p class="muted" id="note" role="status" aria-live="polite">Checking session…</p>
+      <p class="muted" id="budget-note" role="status">Budget not loaded.</p>
     </form>
   </section>
   <div class="mission-layout">
@@ -147,6 +148,12 @@ export const MISSION_SCRIPT = `
     document.getElementById('runtime-note').textContent =
       (runtime.liveAvailable ? 'Live runtime available. This is not a successful-run verification. ' : 'Live unavailable. ')
       + runtime.reason + ' · Transport: ' + runtime.transport;
+    const budget = runtime.budget;
+    document.getElementById('budget-note').textContent = budget
+      ? 'Budget (minor units): limit ' + budget.limitMinor + ' · Committed ' + budget.committedMinor
+        + ' · Available ' + budget.availableMinor + ' · Unknown-outcome attempts: ' + budget.unknownAttempts
+        + '. Unknown outcomes may carry unconfirmed cost.'
+      : 'Budget not reported by the runtime. No available balance is assumed.';
   }
   function renderList() {
     const list = document.getElementById('mission-list');
