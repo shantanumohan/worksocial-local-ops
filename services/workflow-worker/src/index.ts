@@ -1,8 +1,9 @@
 export {
-  createConsortiumMissionEngine, ConsortiumMissionError,
+  createConsortiumMissionEngine, ConsortiumMissionError, consortiumOwnerReviewReady,
   type ConsortiumMissionEngine, type ConsortiumMission, type ConsortiumStep,
   type ConsortiumStatus, type ConsortiumAttempt, type ConsortiumStepContext,
   type ConsortiumHookResult, type CreateConsortiumMission,
+  type ConsortiumOwnerAcknowledgement,
 } from "./consortium-missions.js";
 /** @worksocial/workflow-worker — mission enqueue + durable local workflows + Temporal wiring. */
 

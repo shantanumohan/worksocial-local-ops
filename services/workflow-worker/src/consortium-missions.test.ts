@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClaudeRunner, type RoleJobRequest, type RoleJobResult } from "@worksocial/claude-runner";
 import { createFileArtifactStore, createFileConsortiumJournal } from "@worksocial/persistence";
 import { RoleRunStatus, compileInputPackage, getAgentRoleContract, type AgentRoleId, type TypedTaskRequest } from "@worksocial/domain";
-import { createConsortiumMissionEngine, type ConsortiumMission } from "./consortium-missions.js";
+import { createConsortiumMissionEngine, consortiumOwnerReviewReady, type ConsortiumMission } from "./consortium-missions.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -206,6 +206,7 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(engine.get(mission.missionId)?.status).toBe("blocked");
     expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("REVIEW_REJECTED");
     expect(runner.enqueue).toHaveBeenCalledOnce();
+    expect(() => engine.acknowledge(mission.missionId, { userId: "owner", username: "owner", sessionId: "session" })).toThrow("cannot be bypassed");
   });
 
   it("holds unknown live reservations across restart and refuses calls beyond the cap", async () => {
@@ -305,5 +306,41 @@ describe("FILE_JOURNAL consortium missions", () => {
     const another = create(duplicate.engine); await duplicate.engine.run(another.missionId);
     expect(duplicate.engine.get(another.missionId)?.blocked[0]?.code).toBe("DUPLICATE_REQUEST");
     expect(duplicate.engine.get(another.missionId)?.steps).toHaveLength(2);
+  });
+
+  it("journals owner acceptance, continues only bounded reasoning and never reruns acknowledged authors", async () => {
+    const dir = directory();
+    const runner = worker((request, result) => {
+      const reported = { ...result, executionMode: "live_cli" as const, costKind: "unknown" as const, costMinor: 0 };
+      return request.envelope.roleId === "A27" ? {
+        ...branch(reported, [task("A27", "A29")], "escalation"), status: RoleRunStatus.AWAITING_REVIEW,
+        output: { ...branch(reported, [task("A27", "A29")], "escalation").output!, status: "needs_review" },
+      } : reported;
+    });
+    const { engine } = setup(dir, runner, { onStepCompleted: async (context) => context.envelope.roleId === "A27" ? {
+      status: "awaiting_review", code: "OWNER_REVIEW_REQUIRED", records: [{ kind: "reply_draft", id: "controlled-local-record" }],
+    } : {} });
+    const mission = create(engine, { rootRoleId: "A27", mode: "live" }); await engine.run(mission.missionId);
+    expect(consortiumOwnerReviewReady(engine.get(mission.missionId)!)).toBe(true);
+    expect(runner.enqueue).toHaveBeenCalledOnce();
+    expect(engine.budget()).toMatchObject({ committedMinor: 100, unknownAttempts: 1 });
+    const actor = { userId: "actual-owner", username: "owner", sessionId: "authenticated-session" };
+    engine.acknowledge(mission.missionId, actor);
+    const acknowledged = createFileConsortiumJournal<ConsortiumMission>(dir).read()[0]!;
+    expect(acknowledged.ownerAcknowledgements?.[0]).toMatchObject({
+      actor, jobIds: [mission.steps[0]!.jobId], scope: "LOCAL_DRAFT_REVIEW_ONLY",
+    });
+    expect(acknowledged.status).toBe("queued");
+    await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.status).toBe("completed");
+    expect(engine.get(mission.missionId)?.steps.map((s) => [s.roleId, s.attempts.length, s.depth])).toEqual([["A27", 1, 0], ["A29", 1, 1]]);
+    engine.acknowledge(mission.missionId, actor); await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.ownerAcknowledgements).toHaveLength(1);
+    expect(engine.budget()).toMatchObject({ committedMinor: 200, unknownAttempts: 2 });
+    const restarted = setup(dir);
+    restarted.engine.acknowledge(mission.missionId, actor); await restarted.engine.run(mission.missionId);
+    expect(restarted.runner.enqueue).not.toHaveBeenCalled();
+    expect(restarted.engine.budget()).toMatchObject({ committedMinor: 200, unknownAttempts: 2 });
+    expect(runner.enqueue).toHaveBeenCalledTimes(2);
   });
 });

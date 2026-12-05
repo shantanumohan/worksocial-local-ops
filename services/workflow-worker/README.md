@@ -30,6 +30,15 @@ stays awaiting review; resume is not an approval or a new review. Interrupted A2
 attempts can be explicitly retried; completed author work is reused.
 Approved local drafts still require owner review and never trigger send/publish.
 
+`POST /consortium/missions/:id/acknowledge` records the authenticated owner's
+acceptance only when every pending review is the server-issued
+`OWNER_REVIEW_REQUIRED` state with saved local draft records. Missing or rejected
+A25 decisions cannot be acknowledged. The fsynced owner event completes those
+local-review steps and permits remaining bounded reasoning to continue under the
+same execution mode, scope, depth/fanout/call limits and cost reservations. It
+never executes proposed external effects or approves content release. Repeated
+acknowledgment does not add another event or rerun completed work.
+
 The consortium API has a separate live-capable runner; legacy role runs remain
 fixture-default. New live work is rejected while live configuration is unavailable.
 Configuration is not proof of provider access. A persistent cumulative 1000-minor
