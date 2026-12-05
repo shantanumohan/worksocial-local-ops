@@ -53,10 +53,11 @@ export const MISSION_MARKUP = `
             return `<option value="${id}">${id}${index === 0 ? " — Owner orchestrator (default)" : ""}</option>`;
           }).join("")}
         </select><p class="muted" id="role-help">Start with A01 to coordinate, or select a specific root role. <a href="/roles">Inspect role contracts</a>.</p></div>
-        <div><label for="mission-mode">Execution mode</label><select id="mission-mode" aria-describedby="runtime-note">
+        <div><label for="mission-mode">Execution mode</label><select id="mission-mode" aria-describedby="mode-help runtime-note">
           <option value="fixture">Fixture — offline demonstration</option>
           <option value="live" id="live-mode" disabled>Live — unavailable</option>
-        </select><p class="muted" id="runtime-note">Checking runtime availability…</p></div>
+        </select><p class="muted" id="mode-help">Live mode sends your objective and selected evidence/customer text to the configured AI provider and consumes budget. It does not send messages to customers or publish content. Fixture mode does not send input to the AI provider, consume live-call budget, send customer messages, or publish.</p>
+        <p class="muted" id="runtime-note">Checking runtime availability…</p></div>
       </div>
       <div class="row">
         <button id="btn-create" type="submit" disabled>Create mission</button>
