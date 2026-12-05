@@ -198,6 +198,21 @@ describe("agent mission console", () => {
     expect(app.timeouts.size).toBe(0);
   });
 
+  it("targets an existing lead conversation only when explicitly supplied", async () => {
+    const app = setup();
+    await settle();
+    app.get("mission-workflow").value = "leads";
+    app.get("mission-objective").value = "Prepare a follow-up recommendation";
+    app.get("mission-asset").value = "  existing-conversation-1  ";
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "blocked" }) }, 202));
+    await app.submit();
+    const payload = JSON.parse(app.fetch.mock.calls.at(-1)![1].body as string);
+    expect(payload.assetId).toBe("existing-conversation-1");
+    expect(payload.objective).toBe("Lead workflow: Prepare a follow-up recommendation");
+    expect(consortiumPage("/bff")).toContain('maxlength="200"');
+    expect(consortiumPage("/bff")).toContain("does not create or fabricate inbound messages");
+  });
+
   it("retains idempotency after a server failure but allows correction after validation rejection", async () => {
     const app = setup();
     await settle();

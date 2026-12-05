@@ -31,6 +31,10 @@ rechecks gates, never approves a review. Failed/interrupted retries require an
 explicit warning about unknown provider outcomes/cost. Cancellation stops future
 work, but cannot undo an in-flight provider call.
 
+Lead workflows can optionally target an existing inbound conversation by its ID
+(available in Inbox). This is sent as `assetId` only when supplied. Steps requiring
+a conversation pause without one; the screen never fabricates inbound messages.
+
 An uncertain create response retains the original payload and idempotency key
 until a retry succeeds or the owner explicitly discards it after a duplicate-risk
 warning. Reads never submit missions. Polling runs only for queued/running
