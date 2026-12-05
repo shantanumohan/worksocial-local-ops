@@ -1,0 +1,405 @@
+export const MISSION_CSS = `
+main { max-width:1200px; }
+textarea { width:100%; box-sizing:border-box; padding:.6rem; border:1px solid #b7c5bb; margin:.25rem 0 .8rem; font:inherit; resize:vertical; }
+button:disabled { opacity:.5; cursor:not-allowed; }
+button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visible { outline:3px solid #8a5a00; outline-offset:3px; }
+.mission-layout { display:grid; grid-template-columns:minmax(280px, .8fr) minmax(0, 1.5fr); gap:1rem; align-items:start; }
+.mission-fields { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+.mission-card { padding:.85rem; border:1px solid #c9d6cc; margin-bottom:.65rem; overflow-wrap:anywhere; }
+.mission-card[aria-current="true"] { border:2px solid var(--accent); background:#f0f6f2; }
+.mission-card h3 { margin:0 0 .5rem; font-size:1rem; }
+.mission-card button { text-align:left; }
+.mission-card p { margin:.5rem 0; }
+.trace-scroll { overflow:auto; }
+.trace-scroll td { overflow-wrap:anywhere; min-width:80px; }
+.mission-blocker { border-left:3px solid var(--warn); padding:.5rem .75rem; background:#fff8e7; margin:.5rem 0; overflow-wrap:anywhere; }
+#mission-objective, #detail-summary { white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:800px) { .mission-layout, .mission-fields { grid-template-columns:1fr; } }
+`;
+
+export const MISSION_MARKUP = `
+  <section aria-labelledby="missions-title">
+    <h2 id="missions-title">Launch a consortium mission</h2>
+    <p class="muted">Give the role consortium an objective and supporting evidence. Fixture runs are offline demonstrations, not live work.
+      Gateway authorization and independent review still apply.</p>
+    <form id="mission-form">
+      <label for="mission-workflow">Workflow</label>
+      <select id="mission-workflow" aria-describedby="workflow-help">
+        <option value="custom">Custom objective</option>
+        <option value="content">Content workflow</option>
+        <option value="leads">Lead workflow</option>
+      </select>
+      <p class="muted" id="workflow-help">The chosen workflow labels your objective. Publishing content or contacting leads still requires authorization.</p>
+      <label for="mission-objective">Objective</label>
+      <textarea id="mission-objective" rows="3" required maxlength="3900" placeholder="Describe the outcome you want the consortium to work toward"></textarea>
+      <label for="mission-evidence">Supporting evidence (optional)</label>
+      <textarea id="mission-evidence" rows="3" maxlength="64000" placeholder="Paste facts, findings, or context for this mission"></textarea>
+      <div class="mission-fields">
+        <div><label for="mission-role">Root role</label><select id="mission-role" aria-describedby="role-help">
+          ${Array.from({ length: 30 }, (_, index) => {
+            const id = `A${String(index + 1).padStart(2, "0")}`;
+            return `<option value="${id}">${id}${index === 0 ? " — Owner orchestrator (default)" : ""}</option>`;
+          }).join("")}
+        </select><p class="muted" id="role-help">Start with A01 to coordinate, or select a specific root role. <a href="/roles">Inspect role contracts</a>.</p></div>
+        <div><label for="mission-mode">Execution mode</label><select id="mission-mode" aria-describedby="runtime-note">
+          <option value="fixture">Fixture — offline demonstration</option>
+          <option value="live" id="live-mode" disabled>Live — unavailable</option>
+        </select><p class="muted" id="runtime-note">Checking runtime availability…</p></div>
+      </div>
+      <div class="row">
+        <button id="btn-create" type="submit" disabled>Create mission</button>
+        <button id="btn-abandon" type="button" class="secondary" hidden>Discard pending request</button>
+        <button id="btn-refresh" type="button" class="secondary">Refresh missions</button>
+      </div>
+      <p class="muted" id="note" role="status" aria-live="polite">Checking session…</p>
+    </form>
+  </section>
+  <div class="mission-layout">
+    <section aria-labelledby="mission-list-title">
+      <h2 id="mission-list-title">Missions <span class="pill" id="mission-count">0</span></h2>
+      <p class="muted" id="poll-note" role="status"></p>
+      <div id="mission-list">Loading missions…</div>
+    </section>
+    <section aria-labelledby="mission-detail-title">
+      <h2 id="mission-detail-title">Mission trace</h2>
+      <div id="mission-detail"><p class="muted">Select a mission to inspect its role tree, blockers, and review state.</p></div>
+    </section>
+  </div>
+`;
+
+export const MISSION_SCRIPT = `
+  const activeStatuses = new Set(['queued', 'running']);
+  const resumeStatuses = new Set(['failed', 'blocked', 'interrupted', 'awaiting_review']);
+  const cancelStatuses = new Set(['queued', 'running', 'awaiting_review', 'blocked', 'interrupted']);
+  let missions = [];
+  let selectedId = null;
+  let runtime = { liveAvailable: false, reason: 'Runtime not loaded', transport: 'unknown' };
+  let authenticated = false;
+  let busy = false;
+  let timer = null;
+  let readController = null;
+  let readVersion = 0;
+  let pendingCreate = null;
+  const form = document.getElementById('mission-form');
+  const note = document.getElementById('note');
+  const pollNote = document.getElementById('poll-note');
+  const createButton = document.getElementById('btn-create');
+  const refreshButton = document.getElementById('btn-refresh');
+  const abandonButton = document.getElementById('btn-abandon');
+
+  function node(tag, text, className) {
+    const el = document.createElement(tag);
+    if (text != null) el.textContent = String(text);
+    if (className) el.className = className;
+    return el;
+  }
+  function message(body, fallback) {
+    return typeof body.reason === 'string' ? body.reason
+      : typeof body.error === 'string' ? body.error : fallback;
+  }
+  async function request(path, options = {}) {
+    const res = await api(path, options);
+    if (res.status === 401) { authenticated = false; location.href = '/login'; }
+    let body;
+    try { body = await res.json(); }
+    catch { throw new Error('The server returned an unreadable response. Refresh or retry safely.'); }
+    return { res, body };
+  }
+  function stopReads() {
+    clearTimeout(timer);
+    timer = null;
+    readVersion++;
+    if (readController) readController.abort();
+    readController = null;
+  }
+  function updateControls() {
+    createButton.disabled = busy || !authenticated;
+    createButton.textContent = busy ? 'Saving…' : pendingCreate ? 'Retry same request' : 'Create mission';
+    refreshButton.disabled = busy || !authenticated;
+    abandonButton.hidden = !pendingCreate;
+    abandonButton.disabled = busy;
+    for (const id of ['mission-workflow', 'mission-objective', 'mission-evidence', 'mission-role', 'mission-mode']) {
+      document.getElementById(id).disabled = busy || !!pendingCreate;
+    }
+    document.getElementById('live-mode').disabled = !runtime.liveAvailable;
+  }
+  function schedulePoll() {
+    clearTimeout(timer);
+    timer = null;
+    if (document.hidden) {
+      pollNote.textContent = 'Updates paused while this tab is hidden.';
+    } else if (missions.some(m => activeStatuses.has(m.status))) {
+      pollNote.textContent = 'Updating active missions every 2 seconds.';
+      if (!busy && authenticated) timer = setTimeout(() => refresh(), 2000);
+    } else {
+      pollNote.textContent = 'No active runs. Refresh to check for external changes; review-paused missions do not auto-resume.';
+    }
+  }
+  function renderRuntime() {
+    const liveOption = document.getElementById('live-mode');
+    liveOption.textContent = runtime.liveAvailable ? 'Live — runtime available' : 'Live — unavailable';
+    liveOption.disabled = !runtime.liveAvailable;
+    if (!runtime.liveAvailable && !pendingCreate) document.getElementById('mission-mode').value = 'fixture';
+    document.getElementById('runtime-note').textContent =
+      (runtime.liveAvailable ? 'Live runtime available. This is not a successful-run verification. ' : 'Live unavailable. ')
+      + runtime.reason + ' · Transport: ' + runtime.transport;
+  }
+  function renderList() {
+    const list = document.getElementById('mission-list');
+    list.replaceChildren();
+    document.getElementById('mission-count').textContent = String(missions.length);
+    if (!missions.length) list.appendChild(node('p', 'No missions yet. Submit an objective above to begin.', 'muted'));
+    for (const mission of missions) {
+      const card = node('article', null, 'mission-card');
+      card.dataset.missionId = mission.missionId;
+      card.setAttribute('aria-current', String(selectedId === mission.missionId));
+      const heading = node('h3');
+      const select = node('button', mission.objective);
+      select.type = 'button';
+      select.className = 'secondary';
+      select.onclick = () => {
+        if (busy) return;
+        selectedId = mission.missionId;
+        renderList();
+        renderDetail();
+        refresh();
+      };
+      heading.appendChild(select);
+      card.appendChild(heading);
+      card.appendChild(node('span', mission.status, 'pill'));
+      card.appendChild(node('span', mission.mode === 'fixture' ? 'FIXTURE / offline' : 'LIVE request', 'pill'));
+      if (mission.requiresAttention) card.appendChild(node('p', 'Owner attention required', 'warn'));
+      card.appendChild(node('p', mission.steps.length + ' role steps · Updated ' + mission.updatedAtIso, 'muted'));
+      list.appendChild(card);
+    }
+  }
+  function renderDetail() {
+    const detail = document.getElementById('mission-detail');
+    detail.replaceChildren();
+    const mission = missions.find(m => m.missionId === selectedId);
+    if (!mission) {
+      detail.appendChild(node('p', 'Select a mission to inspect its role tree, blockers, and review state.', 'muted'));
+      return;
+    }
+    detail.appendChild(node('h3', mission.objective));
+    detail.appendChild(node('p', 'Mission ' + mission.missionId + ' · ' + mission.status + ' · ' + mission.mode));
+    detail.appendChild(node('p', 'Created ' + mission.createdAtIso + ' · Updated ' + mission.updatedAtIso, 'muted'));
+    detail.appendChild(node('p', 'Execution: ' + mission.execution + ' · Restart-safe: ' + (mission.restartSafe ? 'yes' : 'no'), 'muted'));
+    if (mission.mode === 'fixture') detail.appendChild(node('p', 'Fixture evidence only — no live provider work is claimed.', 'warn'));
+    if (mission.error) detail.appendChild(node('p', mission.error, 'warn'));
+    if (mission.status === 'awaiting_review') {
+      detail.appendChild(node('p', 'Paused for independent review. Resume rechecks the gate; it does not grant approval or bypass authorization.', 'warn'));
+      const review = node('a', 'Open Review desk');
+      review.href = '/review';
+      detail.appendChild(review);
+    }
+    const controls = node('div', null, 'row');
+    function actionButton(label, action, className) {
+      const button = node('button', label, className);
+      button.type = 'button';
+      button.disabled = busy || !authenticated;
+      button.onclick = () => runAction(mission.missionId, action);
+      controls.appendChild(button);
+    }
+    if (resumeStatuses.has(mission.status)) {
+      actionButton(mission.status === 'failed' ? 'Retry mission' : 'Resume / recheck blockers', 'resume', 'secondary');
+    }
+    if (cancelStatuses.has(mission.status)) actionButton('Cancel mission', 'cancel', 'danger');
+    detail.appendChild(controls);
+    detail.appendChild(node('h3', 'Blockers'));
+    if (!mission.blocked.length) detail.appendChild(node('p', 'No blockers reported.', 'muted'));
+    for (const blocker of mission.blocked) {
+      const block = node('div', null, 'mission-blocker');
+      block.appendChild(node('strong', blocker.code));
+      block.appendChild(node('p', blocker.reason));
+      block.appendChild(node('p', 'Parent job: ' + (blocker.parentJobId || 'root')
+        + ' · Request: ' + (blocker.requestId || 'none'), 'muted'));
+      detail.appendChild(block);
+    }
+    detail.appendChild(node('h3', 'Role tree / execution trace'));
+    if (!mission.steps.length) {
+      detail.appendChild(node('p', 'No role steps recorded yet.', 'muted'));
+      return;
+    }
+    const scroll = node('div', null, 'trace-scroll');
+    const table = node('table');
+    const caption = node('caption', 'Recorded role jobs, parents, status, and attempts');
+    table.appendChild(caption);
+    const head = node('thead');
+    const header = node('tr');
+    for (const label of ['Job / role', 'Parent', 'Depth', 'Status', 'Attempts', 'Summary']) header.appendChild(node('th', label));
+    head.appendChild(header);
+    table.appendChild(head);
+    const body = node('tbody');
+    const rowIds = new Map(mission.steps.map((step, index) => [step.jobId, 'mission-step-' + index]));
+    for (const step of mission.steps) {
+      const row = node('tr');
+      row.id = rowIds.get(step.jobId);
+      textCell(row, step.jobId + ' / ' + step.roleId);
+      const parent = node('td');
+      if (step.parentJobId && rowIds.has(step.parentJobId)) {
+        const link = node('a', step.parentJobId);
+        link.href = '#' + rowIds.get(step.parentJobId);
+        parent.appendChild(link);
+      } else parent.textContent = step.parentJobId || 'Root';
+      row.appendChild(parent);
+      textCell(row, step.depth);
+      pillCell(row, step.status);
+      textCell(row, step.attempts);
+      textCell(row, step.summary);
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    scroll.appendChild(table);
+    detail.appendChild(scroll);
+  }
+  function upsert(mission) {
+    const existing = missions.findIndex(m => m.missionId === mission.missionId);
+    if (existing < 0) missions.unshift(mission);
+    else missions[existing] = mission;
+  }
+  async function refresh() {
+    if (busy || !authenticated || document.hidden) { schedulePoll(); return; }
+    stopReads();
+    const version = readVersion;
+    const controller = new AbortController();
+    readController = controller;
+    const currentSelection = selectedId;
+    pollNote.textContent = 'Updating missions…';
+    try {
+      const { res, body } = await request('/consortium/missions', { signal: controller.signal });
+      if (!res.ok) throw new Error(message(body, 'Could not load missions (HTTP ' + res.status + ').'));
+      let selected = null;
+      if (currentSelection && body.missions.some(m => m.missionId === currentSelection)) {
+        const response = await request('/consortium/missions/' + encodeURIComponent(currentSelection), { signal: controller.signal });
+        if (!response.res.ok) throw new Error(message(response.body, 'Could not load selected mission.'));
+        selected = response.body.mission;
+      }
+      if (version !== readVersion || busy || document.hidden) return;
+      missions = body.missions;
+      runtime = body.runtime;
+      if (selected) upsert(selected);
+      if (!missions.some(m => m.missionId === selectedId)) selectedId = missions[0]?.missionId || null;
+      renderRuntime();
+      updateControls();
+      renderList();
+      renderDetail();
+      schedulePoll();
+    } catch (error) {
+      if (version !== readVersion || error.name === 'AbortError') return;
+      pollNote.textContent = error.message + ' Last loaded data is retained. Use Refresh missions to retry.';
+    } finally {
+      if (version === readVersion) readController = null;
+    }
+  }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !authenticated) return;
+    if (!pendingCreate) {
+      const objective = document.getElementById('mission-objective').value.trim();
+      if (!objective) { note.textContent = 'Enter an objective first.'; return; }
+      const mode = document.getElementById('mission-mode').value;
+      if (mode === 'live' && !runtime.liveAvailable) { note.textContent = 'Live runtime is unavailable. Choose fixture mode.'; return; }
+      pendingCreate = {
+        objective: document.getElementById('mission-workflow').value === 'custom' ? objective
+          : (document.getElementById('mission-workflow').value === 'content' ? 'Content workflow: ' : 'Lead workflow: ') + objective,
+        evidenceText: document.getElementById('mission-evidence').value.trim(),
+        rootRoleId: document.getElementById('mission-role').value,
+        mode,
+        idempotencyKey: crypto.randomUUID()
+      };
+    }
+    stopReads();
+    busy = true;
+    updateControls();
+    renderDetail();
+    note.textContent = 'Submitting mission…';
+    try {
+      const { res, body } = await request('/consortium/missions', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pendingCreate)
+      });
+      if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) pendingCreate = null;
+        throw new Error(message(body, 'Mission submission failed (HTTP ' + res.status + ').'));
+      }
+      if (!body.mission) throw new Error('No mission confirmation was returned.');
+      upsert(body.mission);
+      selectedId = body.mission.missionId;
+      pendingCreate = null;
+      note.textContent = 'Mission accepted: ' + body.mission.missionId + '. See its recorded status below.';
+      form.reset();
+    } catch (error) {
+      note.textContent = error.message + (pendingCreate
+        ? ' Outcome uncertain. Retry same request safely with the original key, or refresh to look for it before discarding.'
+        : ' Correct the request or resolve the reported blocker before trying again.');
+    } finally {
+      busy = false;
+      updateControls();
+      renderList();
+      renderDetail();
+      schedulePoll();
+    }
+  };
+  abandonButton.onclick = () => {
+    if (busy || !pendingCreate) return;
+    if (!confirm('The original request may already have created a mission. Discarding its retry key can allow a duplicate on the next submission. Check the mission list first. Discard anyway?')) return;
+    pendingCreate = null;
+    note.textContent = 'Pending request discarded. Check existing missions before creating another.';
+    updateControls();
+  };
+  async function runAction(missionId, action) {
+    if (busy || !authenticated) return;
+    if (action === 'cancel' && !confirm('Cancel this mission? Future work stops and recorded evidence remains. An in-flight provider call cannot be undone.')) return;
+    const mission = missions.find(m => m.missionId === missionId);
+    if (action === 'resume' && mission && ['failed', 'interrupted'].includes(mission.status)
+      && !confirm('Retry failed or interrupted work? An interrupted provider call may have had an unknown outcome or cost. Completed tasks will not rerun.')) return;
+    stopReads();
+    busy = true;
+    updateControls();
+    renderDetail();
+    note.textContent = action === 'cancel' ? 'Cancelling mission…' : 'Rechecking mission and authorization gates…';
+    try {
+      const { res, body } = await request('/consortium/missions/' + encodeURIComponent(missionId) + '/' + action, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+      });
+      if (!res.ok) throw new Error(message(body, 'Mission action failed (HTTP ' + res.status + ').'));
+      upsert(body.mission);
+      note.textContent = 'Mission ' + body.mission.missionId + ': ' + body.mission.status;
+    } catch (error) {
+      note.textContent = error.message + ' Refresh to check the recorded status before retrying.';
+    } finally {
+      busy = false;
+      updateControls();
+      renderList();
+      renderDetail();
+      schedulePoll();
+    }
+  }
+  refreshButton.onclick = () => refresh();
+  document.getElementById('mission-workflow').onchange = event => {
+    const workflow = event.target.value;
+    document.getElementById('mission-objective').placeholder = workflow === 'content'
+      ? 'Example: Draft an evidence-backed article about our coworking locations for review'
+      : workflow === 'leads' ? 'Example: Review inbound leads and prepare follow-up recommendations for approval'
+      : 'Describe the outcome you want the consortium to work toward';
+  };
+  document.addEventListener('visibilitychange', () => {
+    stopReads();
+    if (document.hidden) schedulePoll();
+    else refresh();
+  });
+  window.addEventListener('pagehide', stopReads);
+  async function startMissions() {
+    try {
+      authenticated = !!(await ensureSession());
+      updateControls();
+      if (authenticated) {
+        note.textContent = 'Ready. Fixture mode is selected by default.';
+        await refresh();
+      }
+    } catch (error) {
+      note.textContent = 'Could not verify the session: ' + error.message + ' Reload to retry.';
+    }
+  }
+  startMissions();
+`;

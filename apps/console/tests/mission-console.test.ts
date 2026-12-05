@@ -1,0 +1,318 @@
+import { createContext, runInContext } from "node:vm";
+import { once } from "node:events";
+import { describe, expect, it, vi } from "vitest";
+import { consortiumPage, missionsPage } from "../src/owner-pages.js";
+import { rolesPage } from "../src/pages.js";
+import { startConsoleServer } from "../src/server.js";
+
+class Element {
+  tagName: string;
+  children: Element[] = [];
+  attributes: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  value = "";
+  textContent = "";
+  disabled = false;
+  hidden = false;
+  id = "";
+  href = "";
+  className = "";
+  onclick?: () => unknown;
+  onsubmit?: (event: { preventDefault: () => void }) => unknown;
+  onchange?: (event: { target: Element }) => unknown;
+
+  constructor(tagName = "div") { this.tagName = tagName; }
+  appendChild(child: Element) { this.children.push(child); return child; }
+  replaceChildren(...children: Element[]) { this.children = children; this.textContent = ""; }
+  setAttribute(name: string, value: string) { this.attributes[name] = value; }
+  reset() {}
+  set innerHTML(_value: string) { throw new Error("Unsafe HTML rendering"); }
+}
+
+function text(element: Element): string {
+  return [element.textContent, ...element.children.map(text)].join(" ");
+}
+
+function descendants(element: Element): Element[] {
+  return element.children.flatMap(child => [child, ...descendants(child)]);
+}
+
+const mission = (overrides: Record<string, unknown> = {}) => ({
+  missionId: "m-1",
+  objective: "Prepare evidence-backed recommendations",
+  status: "running",
+  mode: "fixture",
+  createdAtIso: "2026-12-05T20:00:00Z",
+  updatedAtIso: "2026-12-05T20:00:01Z",
+  steps: [
+    { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", summary: "Delegated", attempts: 1 },
+    { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "running", summary: "Investigating", attempts: 1 },
+  ],
+  blocked: [],
+  restartSafe: true,
+  execution: "FILE_JOURNAL",
+  requiresAttention: false,
+  ...overrides,
+});
+
+function response(body: unknown, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+async function settle() {
+  for (let index = 0; index < 25; index++) await Promise.resolve();
+}
+
+function setup(options: { missions?: ReturnType<typeof mission>[]; live?: boolean; hidden?: boolean } = {}) {
+  const elements = new Map<string, Element>();
+  const get = (id: string) => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id)!;
+  };
+  get("mission-role").value = "A01";
+  get("mission-mode").value = "fixture";
+  get("mission-workflow").value = "custom";
+  const handlers: Record<string, () => void> = {};
+  const document = {
+    hidden: options.hidden ?? false,
+    getElementById: get,
+    createElement: (tag: string) => new Element(tag),
+    addEventListener: (name: string, handler: () => void) => { handlers[name] = handler; },
+  };
+  const timeouts = new Map<number, () => void>();
+  let timerId = 0;
+  const list = options.missions ?? [];
+  const runtime = { liveAvailable: options.live ?? false, reason: "Test runtime", transport: "FILE_JOURNAL" };
+  const fetch = vi.fn(async (url: string, _opts: Record<string, unknown>) => {
+    if (url.endsWith("/auth/session")) return response({ username: "owner", role: "owner", csrfToken: "test-csrf" });
+    if (url.endsWith("/consortium/missions")) return response({ missions: list, runtime });
+    return response({ mission: list.find(m => url.endsWith(m.missionId)) });
+  });
+  const storage = new Map<string, string>();
+  const location = { href: "" };
+  const confirm = vi.fn(() => true);
+  const randomUUID = vi.fn(() => "request-1");
+  const context = createContext({
+    document, location, fetch, AbortController, confirm,
+    window: { location: { origin: "https://console.test" }, addEventListener: vi.fn() },
+    sessionStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
+    crypto: { randomUUID },
+    setTimeout: (callback: () => void) => { const id = ++timerId; timeouts.set(id, callback); return id; },
+    clearTimeout: (id: number) => timeouts.delete(id),
+  });
+  const html = consortiumPage("/bff");
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
+  runInContext(script, context);
+  const submit = () => get("mission-form").onsubmit!({ preventDefault() {} });
+  const click = (label: string) => {
+    const button = descendants(get("mission-detail")).find(el => el.tagName === "button" && el.textContent === label);
+    expect(button, `Expected ${label} control`).toBeDefined();
+    return button!.onclick!();
+  };
+  return { get, fetch, location, confirm, randomUUID, timeouts, document, handlers, submit, click, runtime };
+}
+
+describe("agent mission console", () => {
+  it("keeps pilot missions while adding the consortium route and navigation", async () => {
+    const pilot = missionsPage("/bff");
+    expect(pilot).toContain("Create pilot mission");
+    expect(pilot).toContain("/owner/missions");
+    expect(pilot).toContain('href="/consortium"');
+    expect(rolesPage("/bff")).toContain('href="/consortium"');
+    const page = consortiumPage("/bff");
+    expect(page).toContain('maxlength="3900"');
+    expect(page).toContain('maxlength="64000"');
+    expect(page.match(/<option value="A\d\d">/g)).toHaveLength(30);
+    expect(page).toContain("Content workflow");
+    expect(page).toContain("Lead workflow");
+
+    const server = startConsoleServer({ port: 0, apiOrigin: "/bff" });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const address = server.address() as { port: number };
+      const base = `http://127.0.0.1:${address.port}`;
+      expect(await (await fetch(base + "/consortium")).text()).toContain("Launch a consortium mission");
+      expect(await (await fetch(base + "/missions")).text()).toContain("Create pilot mission");
+    } finally {
+      server.close();
+      await once(server, "close");
+    }
+  });
+
+  it("bootstraps cookie/CSRF authentication, fixture defaults, and honest runtime labels", async () => {
+    const app = setup();
+    await settle();
+    expect(app.fetch.mock.calls.map(call => call[0])).toEqual(["/bff/auth/session", "/bff/consortium/missions"]);
+    expect(app.fetch.mock.calls[0][1]).toMatchObject({ credentials: "include" });
+    expect(app.get("mission-mode").value).toBe("fixture");
+    expect(app.get("live-mode").disabled).toBe(true);
+    expect(app.get("runtime-note").textContent).toContain("Live unavailable.");
+    expect(text(app.get("mission-list"))).toContain("No missions yet");
+    expect(app.get("btn-create").disabled).toBe(false);
+    expect(app.timeouts.size).toBe(0);
+  });
+
+  it("submits chosen workflow, evidence, role, and CSRF without duplicate create on polls", async () => {
+    const app = setup({ live: true });
+    await settle();
+    app.get("mission-workflow").value = "content";
+    app.get("mission-objective").value = "  Draft a factual article  ";
+    app.get("mission-evidence").value = "Verified facts";
+    app.get("mission-role").value = "A03";
+    app.fetch.mockResolvedValueOnce(response({ mission: mission() }, 202));
+    await app.submit();
+    const [url, options] = app.fetch.mock.calls[2];
+    expect(url).toBe("/bff/consortium/missions");
+    expect(options).toMatchObject({ method: "POST", headers: { "x-csrf-token": "test-csrf" }, credentials: "include" });
+    expect(JSON.parse(options.body as string)).toEqual({
+      objective: "Content workflow: Draft a factual article",
+      evidenceText: "Verified facts", rootRoleId: "A03", mode: "fixture", idempotencyKey: "request-1",
+    });
+    expect(app.get("live-mode").disabled).toBe(false);
+    expect(text(app.get("mission-list"))).toContain("FIXTURE / offline");
+    expect(app.timeouts.size).toBe(1);
+    await app.get("btn-refresh").onclick!();
+    expect(app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
+  });
+
+  it("preserves a pending submission key and payload after an uncertain network failure", async () => {
+    const app = setup();
+    await settle();
+    app.get("mission-objective").value = "Investigate inbound leads";
+    app.fetch.mockRejectedValueOnce(new Error("Connection lost"));
+    await app.submit();
+    expect(app.get("note").textContent).toContain("Outcome uncertain");
+    expect(app.get("btn-create").textContent).toBe("Retry same request");
+    expect(app.get("mission-objective").disabled).toBe(true);
+    expect(app.get("btn-abandon").hidden).toBe(false);
+    app.get("mission-objective").value = "Do not send this changed DOM value";
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "completed" }) }, 202));
+    await app.submit();
+    const creates = app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST");
+    expect(creates).toHaveLength(2);
+    expect(creates[0][1].body).toBe(creates[1][1].body);
+    expect(app.randomUUID).toHaveBeenCalledTimes(1);
+    expect(app.get("mission-objective").disabled).toBe(false);
+    expect(app.get("btn-abandon").hidden).toBe(true);
+    expect(app.timeouts.size).toBe(0);
+  });
+
+  it("retains idempotency after a server failure but allows correction after validation rejection", async () => {
+    const app = setup();
+    await settle();
+    app.get("mission-objective").value = "An objective";
+    app.fetch.mockResolvedValueOnce(response({ error: "Server unavailable" }, 503));
+    await app.submit();
+    expect(app.get("btn-create").textContent).toBe("Retry same request");
+    app.fetch.mockResolvedValueOnce(response({ reason: "Invalid objective" }, 400));
+    await app.submit();
+    expect(app.get("note").textContent).toContain("Invalid objective");
+    expect(app.get("btn-create").textContent).toBe("Create mission");
+    expect(app.get("mission-objective").disabled).toBe(false);
+  });
+
+  it("renders hostile objective/trace/blockers strictly as text and parent links as local anchors", async () => {
+    const payload = '<img src=x onerror="alert(1)">';
+    const app = setup({ missions: [mission({
+      objective: payload, status: "blocked", requiresAttention: true, error: payload,
+      blocked: [{ code: "REVIEW", reason: payload, parentJobId: "j-root", requestId: "r-1" }],
+      steps: [
+        { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", attempts: 1, summary: payload },
+        { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "blocked", attempts: 2, summary: payload },
+      ],
+    })] });
+    await settle();
+    expect(text(app.get("mission-detail"))).toContain(payload);
+    expect(text(app.get("mission-detail"))).toContain("REVIEW");
+    expect(text(app.get("mission-detail"))).toContain("FILE_JOURNAL");
+    expect(text(app.get("mission-list"))).toContain("Owner attention required");
+    const links = descendants(app.get("mission-detail")).filter(el => el.tagName === "a");
+    expect(links.map(link => link.href)).toContain("#mission-step-0");
+    expect(app.timeouts.size).toBe(0);
+  });
+
+  it("keeps review paused and only requests resume/recheck, never an approval", async () => {
+    const app = setup({ missions: [mission({ status: "awaiting_review" })] });
+    await settle();
+    expect(text(app.get("mission-detail"))).toContain("does not grant approval");
+    expect(descendants(app.get("mission-detail")).find(el => el.href === "/review")).toBeDefined();
+    expect(app.timeouts.size).toBe(0);
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "awaiting_review" }) }));
+    await app.click("Resume / recheck blockers");
+    const [url, options] = app.fetch.mock.calls.at(-1)!;
+    expect(url).toBe("/bff/consortium/missions/m-1/resume");
+    expect(options).toMatchObject({ method: "POST", body: "{}", headers: { "x-csrf-token": "test-csrf" } });
+    expect(app.fetch.mock.calls.some(([path]) => path.includes("approve"))).toBe(false);
+    expect(app.timeouts.size).toBe(0);
+  });
+
+  it("warns of uncertain cost on retry and requires cancellation confirmation", async () => {
+    const app = setup({ missions: [mission({ status: "interrupted" })] });
+    await settle();
+    app.confirm.mockReturnValueOnce(false);
+    await app.click("Resume / recheck blockers");
+    expect(app.confirm.mock.calls[0][0]).toContain("unknown outcome or cost");
+    expect(app.fetch).toHaveBeenCalledTimes(2);
+    app.confirm.mockReturnValueOnce(false);
+    await app.click("Cancel mission");
+    expect(app.confirm.mock.calls[1][0]).toContain("cannot be undone");
+    expect(app.fetch).toHaveBeenCalledTimes(2);
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "cancelled" }) }));
+    await app.click("Cancel mission");
+    expect(app.fetch.mock.calls.at(-1)![0]).toBe("/bff/consortium/missions/m-1/cancel");
+    expect(text(app.get("mission-detail"))).toContain("cancelled");
+    expect(descendants(app.get("mission-detail")).filter(el => el.tagName === "button")).toHaveLength(0);
+  });
+
+  it("pauses polling while hidden and resumes with a single timer while active", async () => {
+    const app = setup({ missions: [mission()] });
+    await settle();
+    expect(app.timeouts.size).toBe(1);
+    app.document.hidden = true;
+    app.handlers.visibilitychange();
+    expect(app.timeouts.size).toBe(0);
+    expect(app.get("poll-note").textContent).toContain("hidden");
+    app.document.hidden = false;
+    app.handlers.visibilitychange();
+    await settle();
+    expect(app.timeouts.size).toBe(1);
+    app.document.hidden = true;
+    app.handlers.visibilitychange();
+    await app.get("btn-refresh").onclick!();
+    expect(app.timeouts.size).toBe(0);
+  });
+
+  it("ignores stale reads after mission creation and prevents overlapping writes", async () => {
+    const app = setup({ missions: [mission()] });
+    await settle();
+    let releaseRead!: (value: ReturnType<typeof response>) => void;
+    app.fetch.mockImplementationOnce(() => new Promise(resolve => { releaseRead = resolve; }));
+    const stale = app.get("btn-refresh").onclick!();
+    const readOptions = app.fetch.mock.calls.at(-1)![1];
+    app.get("mission-objective").value = "New mission";
+    let releaseCreate!: (value: ReturnType<typeof response>) => void;
+    app.fetch.mockImplementationOnce(() => new Promise(resolve => { releaseCreate = resolve; }));
+    const write = app.submit();
+    await app.submit();
+    expect(app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
+    expect((readOptions.signal as AbortSignal).aborted).toBe(true);
+    releaseCreate(response({ mission: mission({ missionId: "m-new", objective: "New mission", status: "completed" }) }, 202));
+    await write;
+    releaseRead(response({ missions: [], runtime: app.runtime }));
+    await stale;
+    expect(text(app.get("mission-list"))).toContain("New mission");
+    expect(text(app.get("mission-detail"))).toContain("m-new");
+  });
+
+  it("shows authorization failures instead of claiming mission success", async () => {
+    const app = setup();
+    await settle();
+    app.get("mission-objective").value = "Run a mission";
+    app.fetch.mockResolvedValueOnce(response({ reason: "CSRF verification failed" }, 403));
+    await app.submit();
+    expect(app.get("note").textContent).toContain("CSRF verification failed");
+    expect(app.get("note").textContent).not.toContain("Mission accepted");
+    expect(app.get("btn-create").disabled).toBe(false);
+  });
+});
