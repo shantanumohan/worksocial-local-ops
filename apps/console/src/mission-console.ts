@@ -342,6 +342,12 @@ export const MISSION_SCRIPT = `
       list.appendChild(card);
     }
   }
+  function canAcknowledge(mission) {
+    return mission && mission.ownerReviewReady === true
+      && Array.isArray(mission.ownerReviewJobIds) && mission.ownerReviewJobIds.length > 0
+      && mission.ownerReviewJobIds.every(id => typeof id === 'string' && id.trim().length > 0)
+      && new Set(mission.ownerReviewJobIds).size === mission.ownerReviewJobIds.length;
+  }
   function renderDetail() {
     const detail = document.getElementById('mission-detail');
     detail.replaceChildren();
@@ -364,7 +370,7 @@ export const MISSION_SCRIPT = `
         + ' · Jobs: ' + acknowledgement.jobIds.join(', '), 'muted'));
     }
     if (mission.status === 'awaiting_review') {
-      detail.appendChild(node('p', mission.ownerReviewReady === true
+      detail.appendChild(node('p', canAcknowledge(mission)
         ? 'Independent review has passed and local drafts are saved. You may accept these reviewed drafts and continue bounded reasoning. This grants no publication or customer-contact authorization.'
         : 'Paused: independent review or local draft requirements are not satisfied. This state cannot be resumed or approved here. Inspect the evidence, then cancel and create a corrected mission if needed.', 'warn'));
       const review = node('a', 'Open Review desk');
@@ -385,7 +391,7 @@ export const MISSION_SCRIPT = `
     if (resumeStatuses.has(mission.status)) {
       actionButton(mission.status === 'failed' ? 'Retry mission' : 'Retry interrupted work', 'resume', 'secondary');
     }
-    if (mission.ownerReviewReady === true) actionButton('Accept reviewed drafts and continue', 'acknowledge', '');
+    if (canAcknowledge(mission)) actionButton('Accept reviewed drafts and continue', 'acknowledge', '');
     if (cancelStatuses.has(mission.status)) actionButton('Cancel mission', 'cancel', 'danger');
     detail.appendChild(controls);
     detail.appendChild(node('h3', 'Blockers'));
@@ -612,8 +618,11 @@ export const MISSION_SCRIPT = `
     if (busy || !authenticated) return;
     if (action === 'cancel' && !confirm('Cancel this mission? Future work stops and recorded evidence remains. An in-flight provider call cannot be undone.')) return;
     const mission = missions.find(m => m.missionId === missionId);
+    let acknowledgementJobIds = null;
+    let reviewChanged = false;
     if (action === 'acknowledge') {
-      if (!mission || mission.ownerReviewReady !== true) return;
+      if (!canAcknowledge(mission)) return;
+      acknowledgementJobIds = [...mission.ownerReviewJobIds];
       if (!confirm('Accept the independently reviewed, locally saved drafts and continue? Remaining bounded reasoning may make further live calls within the persistent budget reservation cap. This does not authorize publication, customer contact, sending, or release.')) return;
     }
     if (action === 'resume' && mission && ['failed', 'interrupted'].includes(mission.status)
@@ -627,9 +636,14 @@ export const MISSION_SCRIPT = `
       : 'Retrying failed or interrupted work within authorization and budget limits…';
     try {
       const { res, body } = await request('/consortium/missions/' + encodeURIComponent(missionId) + '/' + action, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(action === 'acknowledge' ? { jobIds: acknowledgementJobIds } : {})
       });
-      if (!res.ok) throw new Error(message(body, 'Mission action failed (HTTP ' + res.status + ').'));
+      if (!res.ok) {
+        reviewChanged = action === 'acknowledge' && res.status === 409 && body.error === 'OWNER_REVIEW_CHANGED';
+        if (reviewChanged) upsert({ ...mission, ownerReviewReady: false, ownerReviewJobIds: [] });
+        throw new Error(message(body, 'Mission action failed (HTTP ' + res.status + ').'));
+      }
       upsert(body.mission);
       note.textContent = 'Mission ' + body.mission.missionId + ': ' + body.mission.status;
     } catch (error) {
@@ -640,6 +654,10 @@ export const MISSION_SCRIPT = `
       renderList();
       renderDetail();
       schedulePoll();
+    }
+    if (reviewChanged) {
+      await refresh();
+      note.textContent = 'Review changed. Read the current drafts before accepting again. No acceptance of a new job set was sent automatically.';
     }
   }
   refreshButton.onclick = () => refresh();

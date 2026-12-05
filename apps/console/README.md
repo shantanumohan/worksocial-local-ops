@@ -35,13 +35,17 @@ explicit warning about unknown provider outcomes/cost. Cancellation stops future
 work, but cannot undo an in-flight provider call.
 
 The separate **Accept reviewed drafts and continue** action appears only when the
-server reports `ownerReviewReady: true`: independent review has passed, local drafts
+server reports `ownerReviewReady: true` and a valid nonempty `ownerReviewJobIds` set: independent review has passed, local drafts
 are saved, and server-side readiness checks are satisfied. Owner confirmation warns
 that remaining bounded reasoning may make further live calls within the persistent
 budget reservation cap. The admin/CSRF-protected acknowledgement endpoint records
 the acceptance; it grants no publication, sending, release, or customer-contact
 authorization. Missing/rejected review and other immutable blocked states instead
 offer cancellation and guidance to create a corrected new mission.
+Acknowledgement submits an exact copy of the displayed reviewed job IDs captured
+at click time, never an empty request or a subsequently changed set. If the server
+returns `OWNER_REVIEW_CHANGED`, the screen refreshes the current evidence and asks
+the owner to read the current drafts; it never automatically accepts new job IDs.
 
 Lead workflows can optionally target an existing inbound conversation by its ID
 (available in Inbox). This is sent as `assetId` only when supplied. Steps requiring

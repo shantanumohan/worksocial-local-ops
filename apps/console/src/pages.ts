@@ -58,7 +58,7 @@ export function loginPage(apiOrigin: string): string {
   });
 </script>
 </body>
-</html>`;
+</html>`.replace(/<p class="note">[\s\S]*?<\/p>/, '<p class="note">Sign in with your configured owner account. Local-only fixture setup is documented in the README.</p>');
 }
 
 export function authorityPage(apiOrigin: string): string {
