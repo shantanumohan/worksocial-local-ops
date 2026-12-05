@@ -18,9 +18,13 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const now = () => "2026-12-05T20:40:00.000Z";
 
-function setup(options: { decision?: "approve" | "reject" | "missing" | "stale" | "self"; fileArtifacts?: boolean } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "consortium-bridge-"));
-  dirs.push(dir);
+function setup(options: {
+  decision?: "approve" | "reject" | "missing" | "stale" | "self" | "interrupt";
+  fileArtifacts?: boolean;
+  stateDir?: string;
+} = {}) {
+  const dir = options.stateDir ?? mkdtempSync(join(tmpdir(), "consortium-bridge-"));
+  if (!options.stateDir) dirs.push(dir);
   const artifacts = options.fileArtifacts ? createFileArtifactStore(dir) : createMemoryArtifactStore();
   const contentStore = createFileContentStore(dir);
   const inboxStore = createFileInboxStore(dir);
@@ -30,6 +34,7 @@ function setup(options: { decision?: "approve" | "reject" | "missing" | "stale" 
   const knowledge = createKnowledgeService(knowledgeStore);
   const fixtureRunner = createClaudeRunner({ workspaceRoot: process.cwd(), forceFixture: true });
   let reviewCalls = 0;
+  const reviewJobIds: string[] = [];
   // This explicit, controlled test adapter exercises gates; it is not a live model evaluation.
   const runner: ClaudeRunner = {
     ...fixtureRunner,
@@ -37,6 +42,8 @@ function setup(options: { decision?: "approve" | "reject" | "missing" | "stale" 
       const result = await fixtureRunner.enqueue(request);
       if (request.envelope.roleId !== "A25") return result;
       reviewCalls++;
+      reviewJobIds.push(request.envelope.jobId);
+      if (options.decision === "interrupt") throw new Error("Controlled interrupted provider attempt");
       if (options.decision === "missing") return result;
       const context = request.reviewContext!;
       return {
@@ -78,7 +85,7 @@ function setup(options: { decision?: "approve" | "reject" | "missing" | "stale" 
       },
     } as RoleJobResult;
   }
-  return { ...bridgeOptions, bridge, dir, writer, get reviewCalls() { return reviewCalls; } };
+  return { ...bridgeOptions, bridge, dir, writer, reviewJobIds, get reviewCalls() { return reviewCalls; } };
 }
 
 const contentScope: ConsortiumWorkflowScope = { roleId: "A13", siteId: "site-owner", assetId: "new-owner-draft" };
@@ -145,6 +152,42 @@ describe("consortium local workflow bridge", () => {
     expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run, review }).code).toBe("STALE_EVIDENCE");
     expect((await s.bridge.reviewRun({ ...contentScope, run, artifacts: evidence })).code).toBe("STALE_EVIDENCE");
     expect(s.content.listArticles()).toEqual([]);
+  });
+
+  it("recovers an interrupted review from disk with all services and runner recreated", async () => {
+    const first = setup({ decision: "interrupt", fileArtifacts: true });
+    const artifacts = first.bridge.collectEvidence({ ...contentScope, objective: "Owner source before interruption." });
+    const run = await first.writer(contentScope);
+    first.artifacts.put({
+      artifactId: "test-author-journal", kind: "test_journal", content: JSON.stringify({ run, artifacts }),
+      trustLabel: ArtifactTrustLabel.UNTRUSTED_SOURCE, createdAtIso: now(),
+    });
+    await expect(first.bridge.reviewRun({ ...contentScope, run, artifacts })).rejects.toThrow("Controlled interrupted provider attempt");
+    expect(first.artifacts.getLatest(`consortium:${contentScope.siteId}:${contentScope.assetId}:review:${run.runId}`)).toBeUndefined();
+    const restarted = setup({ fileArtifacts: true, stateDir: first.dir });
+    const journal = JSON.parse(restarted.artifacts.getLatest("test-author-journal")!.content) as {
+      run: RoleJobResult; artifacts: typeof artifacts;
+    };
+    const review = await restarted.bridge.reviewRun({ ...contentScope, ...journal });
+    expect(review.ok).toBe(true);
+    expect(restarted.reviewJobIds).toEqual(first.reviewJobIds);
+    expect(restarted.bridge.applyReviewedDeliverable({ ...contentScope, run: journal.run, review }).ok).toBe(true);
+    expect(createFileContentStore(first.dir).listArticles()).toHaveLength(1);
+  });
+
+  it.each(["reject", "missing"] as const)("does not rerun a completed %s review after disk-backed runtime restart", async (decision) => {
+    const first = setup({ decision, fileArtifacts: true });
+    const artifacts = first.bridge.collectEvidence({ ...contentScope, objective: "Owner source." });
+    const run = await first.writer(contentScope);
+    const review = await first.bridge.reviewRun({ ...contentScope, run, artifacts });
+    expect(review.ok).toBe(false);
+    const restarted = setup({ fileArtifacts: true, stateDir: first.dir });
+    const cached = await restarted.bridge.reviewRun({ ...contentScope, run, artifacts });
+    expect(cached.ok).toBe(false);
+    expect(cached.code).toBe(decision === "reject" ? "REVIEW_REJECTED" : "REVIEW_DECISION_MISSING");
+    expect(restarted.reviewCalls).toBe(0);
+    expect(restarted.bridge.applyReviewedDeliverable({ ...contentScope, run, review: cached }).ok).toBe(false);
+    expect(restarted.content.listArticles()).toEqual([]);
   });
 
   it.each(["Owner supplied plain text — keep it exact.", "null", '{"facts":"owner text, not a record snapshot"}'])(
