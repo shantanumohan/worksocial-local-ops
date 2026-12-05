@@ -117,7 +117,11 @@ export function createConsortiumWorkflowBridge(options: ConsortiumWorkflowBridge
     JSON.stringify({ siteId: scope.siteId, assetId: scope.assetId, roleId: scope.roleId,
       runId: run.runId, jobId: run.jobId, executionMode: run.executionMode, output: run.output });
 
-  function collectEvidence(input: ConsortiumWorkflowScope & { objective: string }): ArtifactRevisionRef[] {
+  function collectEvidence(input: ConsortiumWorkflowScope & {
+    objective: string;
+    ownerEvidenceText?: string;
+    delegatedObjective?: string;
+  }): ArtifactRevisionRef[] {
     const kind = getAgentRoleContract(input.roleId).inputKinds[0] ?? "owner_goal";
     const article = options.content.listArticles().find((record) => record.articleId === input.assetId);
     const conversation = options.inbox.listConversations().find((record) => record.conversationId === input.assetId);
@@ -132,6 +136,8 @@ export function createConsortiumWorkflowBridge(options: ConsortiumWorkflowBridge
     const content = JSON.stringify({
       scope: { siteId: input.siteId, assetId: input.assetId },
       ownerProvidedObjective: input.objective,
+      ...(input.ownerEvidenceText !== undefined ? { ownerProvidedEvidenceText: input.ownerEvidenceText } : {}),
+      ...(input.delegatedObjective !== undefined ? { delegatedObjective: input.delegatedObjective } : {}),
       source: "owner_input_and_local_app_records",
       article: article ?? null, conversation: conversation ?? null, messages, facts,
       missingEvidence: missing,
