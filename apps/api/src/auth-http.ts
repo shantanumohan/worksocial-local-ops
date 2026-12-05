@@ -584,9 +584,10 @@ export function createApiRuntime(options: {
     ownerPassword !== undefined ? { password: ownerPassword } : {},
   );
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
+  // Legacy role routes never spend: only consortiumRunner below is journaled and budget-capped.
   const runner = createClaudeRunner({
     workspaceRoot,
-    forceFixture: process.env.WORKSOCIAL_CLAUDE_FIXTURE !== "0",
+    forceFixture: true,
   });
   const temporalClient = options.temporalClient ?? null;
   const temporalStatus = options.temporalStatus ?? "NOT_WIRED";

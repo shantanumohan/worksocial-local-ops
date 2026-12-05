@@ -42,7 +42,7 @@ Provider error bodies and network error details are discarded, not logged.
 - Pinned CLI flag allow-list; **permission bypass flags always refused**
 - Structured output validation
 - Timeouts / budget reservation + settlement hooks
-- **Fixture/offline mode** when CLI absent or `WORKSOCIAL_CLAUDE_FIXTURE=1` (default for API)
+- **Fixture/offline mode** when CLI absent or `WORKSOCIAL_CLAUDE_FIXTURE=1`; the API's legacy role routes always force it
 - Independent review / recursion gates via `@worksocial/domain`
 - **M3 input-package compiler path** (`runEvidenceCycle`): trust-labeled evidence, writer citations, separate A25 review binding
 - Offline fake adapter (deterministic, zero spend) — never silent fixture SUCCESS when `requireLive=true`
