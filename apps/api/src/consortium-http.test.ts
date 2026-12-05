@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LocalRole } from "@worksocial/domain";
+import { LocalRole, RoleRunStatus } from "@worksocial/domain";
 import { createApiRuntime, handleApiRequest, type ApiRuntime } from "./auth-http.js";
 
 const dirs: string[] = [];
@@ -103,6 +103,123 @@ describe("consortium mission HTTP", () => {
       expect(runtime.content.listArticles()).toHaveLength(0);
       const resumed = await post(base, `/consortium/missions/${body.mission.missionId}/resume`, headers);
       expect((await resumed.json() as { mission: { status: string } }).mission.status).toBe("awaiting_review");
+    });
+  });
+
+  it.each(["A13", "A27", "A01"] as const)("saves actual reviewed %s draft bytes and exposes only mission-scoped immutable content", async (rootRoleId) => {
+    await withApi(async (base, runtime, _dir, headers) => {
+      const writerRole = rootRoleId === "A01" ? "A13" : rootRoleId;
+      const inbound = runtime.inbox.ingestInbound({
+        providerThreadId: "owner-real-inquiry", customerDisplayName: "Owner entered lead",
+        body: "Can a person confirm room availability?", channel: "email", fixtureOnly: false, nowIso: new Date().toISOString(),
+      });
+      const original = runtime.consortiumRunner.enqueue.bind(runtime.consortiumRunner);
+      vi.spyOn(runtime.consortiumRunner, "enqueue").mockImplementation(async (request) => {
+        const result = await original({ ...request, forceFixture: true, requireLive: false });
+        const context = request.reviewContext;
+        return { ...result, status: RoleRunStatus.SUCCEEDED, output: {
+          ...result.output!, status: "ok", taskRequests: [], proposedEffects: [],
+          ...(request.envelope.roleId === "A01" ? {
+            taskRequests: [{ requestId: "delegate-writer", fromRoleId: "A01", toRoleId: "A13",
+              objective: "MODEL DELEGATED WORDING", inputArtifactIds: [], parentDepth: 0 }],
+            deliverables: [],
+          } : { deliverables: [{
+            artifactId: "controlled-test-output", kind: context ? "review_verdict" : writerRole === "A13" ? "article_draft" : "reply_proposal",
+            title: "Controlled test draft, not a live model result",
+            content: context ? JSON.stringify({ ...context, approved: true, reason: "Explicit controlled test decision only" })
+              : "Exact owner-visible draft <script>not executable</script>\nNo booking claim.",
+          }] }),
+        } };
+      });
+      const response = await post(base, "/consortium/missions", headers, {
+        ...input, rootRoleId, assetId: rootRoleId === "A27" ? inbound.conversation.conversationId : "owner-content-target",
+      });
+      const id = (await response.json() as { mission: { missionId: string } }).mission.missionId;
+      await runtime.consortium.run(id);
+      const result = await fetch(`${base}/consortium/missions/${id}`, { headers });
+      const view = await result.json() as { mission: {
+        status: string; records: Array<{ kind: string; id: string }>;
+        deliverables: Array<{ artifactId: string; revision: string; roleId: string }>;
+        steps: Array<Record<string, unknown>>;
+      } };
+      expect(view.mission.status).toBe("awaiting_review");
+      expect(view.mission.records).toHaveLength(1);
+      expect(view.mission.records[0]?.kind).toBe(writerRole === "A13" ? "article_draft" : "reply_draft");
+      expect(view.mission.steps[0]).not.toHaveProperty("inputPackage");
+      expect(view.mission.steps[0]).not.toHaveProperty("result");
+      const artifact = view.mission.deliverables.find((item) => item.roleId === writerRole)!;
+      const path = `/consortium/missions/${id}/artifacts/${artifact.artifactId}?revision=${artifact.revision}`;
+      const content = await fetch(`${base}${path}`, { headers });
+      expect(content.status).toBe(200);
+      const saved = await content.json() as { artifact: { content: string; trustLabel: string; reviewStatus: string } };
+      expect(saved.artifact).toMatchObject({ trustLabel: "untrusted_source", reviewStatus: "owner_review_required" });
+      expect(saved.artifact.content).toContain("<script>not executable</script>");
+      expect((await fetch(`${base}${path}`)).status).toBe(401);
+      expect((await fetch(`${base}${path.replace(`revision=${artifact.revision}`, "revision=wrong")}`, { headers })).status).toBe(404);
+      expect((await fetch(`${base}${path.replace(id, "00000000-0000-0000-0000-000000000000")}`, { headers })).status).toBe(404);
+      if (writerRole === "A13") {
+        expect(runtime.content.listArticles()[0]?.body).toBe(saved.artifact.content);
+        expect(runtime.content.listArticles()[0]?.status).toBe("draft");
+        expect(runtime.content.listReceipts()).toEqual([]);
+        if (rootRoleId === "A01") {
+          const source = runtime.consortium.get(id)!.steps.find((step) => step.roleId === "A13")!.inputPackage!.entries[0]!;
+          expect(source.content).toContain(input.evidenceText);
+          expect(JSON.parse(source.content!)).toMatchObject({
+            ownerProvidedObjective: input.objective, ownerProvidedEvidenceText: input.evidenceText,
+            delegatedObjective: "MODEL DELEGATED WORDING",
+          });
+          expect(source.trustLabel).toBe("untrusted_source");
+        }
+      } else {
+        expect(runtime.inboxStore.read().drafts[0]?.body).toContain(saved.artifact.content);
+        expect(runtime.inbox.listMessages().filter((message) => message.direction === "outbound")).toEqual([]);
+        expect(runtime.inboxStore.read().sendOutcomes).toEqual([]);
+      }
+    });
+  });
+
+  it("rejects unconfigured live creates before reservations and preserves duplicate request identity", async () => {
+    await withApi(async (base, runtime, _dir, headers) => {
+      vi.spyOn(runtime.consortiumRunner, "getExecutionStatus").mockResolvedValue({ transport: "anthropic_http", configured: false, reason: "Credentials missing" });
+      const enqueue = vi.spyOn(runtime.consortiumRunner, "enqueue");
+      expect((await post(base, "/consortium/missions", headers, { ...input, mode: "live" })).status).toBe(503);
+      expect(runtime.consortium.budget().committedMinor).toBe(0);
+      expect(runtime.consortium.list()).toHaveLength(0);
+      const existing = runtime.consortium.create({ ...input, mode: "live" });
+      const duplicate = await post(base, "/consortium/missions", headers, { ...input, mode: "live" });
+      expect(duplicate.status).toBe(202);
+      expect((await duplicate.json() as { mission: { missionId: string } }).mission.missionId).toBe(existing.missionId);
+      expect((await post(base, "/consortium/missions", headers, { ...input, mode: "live", objective: "Changed body" })).status).toBe(409);
+      expect((await post(base, `/consortium/missions/${existing.missionId}/resume`, headers)).status).toBe(503);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+  });
+
+  it("cancellation during A25 stops local record materialization after the provider returns", async () => {
+    await withApi(async (base, runtime, _dir, headers) => {
+      let release!: () => void;
+      let announce!: () => void;
+      const started = new Promise<void>((resolve) => { announce = resolve; });
+      const wait = new Promise<void>((resolve) => { release = resolve; });
+      const original = runtime.consortiumRunner.enqueue.bind(runtime.consortiumRunner);
+      vi.spyOn(runtime.consortiumRunner, "enqueue").mockImplementation(async (request) => {
+        const result = await original({ ...request, forceFixture: true, requireLive: false });
+        if (request.reviewContext) { announce(); await wait; }
+        return { ...result, status: RoleRunStatus.SUCCEEDED, output: {
+          ...result.output!, status: "ok", taskRequests: [], proposedEffects: [],
+          deliverables: [{ artifactId: "cancel-test-output", kind: request.reviewContext ? "review_verdict" : "article_draft",
+            title: "Controlled cancellation test", content: request.reviewContext
+              ? JSON.stringify({ ...request.reviewContext, approved: true, reason: "Controlled test verdict" }) : "Draft must not become an article after cancellation" }],
+        } };
+      });
+      const response = await post(base, "/consortium/missions", headers, { ...input, rootRoleId: "A13" });
+      const id = (await response.json() as { mission: { missionId: string } }).mission.missionId;
+      const running = runtime.consortium.run(id);
+      await started;
+      expect((await post(base, `/consortium/missions/${id}/cancel`, headers)).status).toBe(200);
+      release(); await running;
+      expect(runtime.consortium.get(id)?.status).toBe("cancelled");
+      expect(runtime.content.listArticles()).toEqual([]);
     });
   });
 });
