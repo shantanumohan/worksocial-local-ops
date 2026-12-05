@@ -93,6 +93,8 @@ describe("opt-in Anthropic Messages HTTP transport (mocked, no spend)", () => {
     await runner().enqueue({ envelope: env, requireLive: true, reviewContext, compiledPackage: compiled.package });
     const prompt = JSON.parse(JSON.parse(fetchMock.mock.calls[0]![1].body).messages[0].content);
     expect(prompt.contract).toEqual(getAgentRoleContract("A25"));
+    expect(prompt.outputShape.deliverables[0].kind).toBe("review_verdict");
+    expect(prompt.deliverableConstraints.allowedKinds).toEqual(["review_verdict"]);
     expect(prompt.envelope.expectedOutcome).toBe(env.expectedOutcome);
     expect(prompt.inputPackage).toEqual(compiled.package);
     expect(prompt.reviewContext).toEqual(reviewContext);
