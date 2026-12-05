@@ -28,10 +28,20 @@ When supplied, `runtime.budget` is shown in minor units with committed/available
 amounts and unknown-outcome attempts; no currency or unreported balance is assumed.
 
 The content/lead workflow selection labels the objective sent to the consortium;
-it does not enable publishing, outreach, or an authorization bypass. Resume only
-rechecks gates, never approves a review. Failed/interrupted retries require an
+it does not enable publishing, outreach, or an authorization bypass. Resume is
+offered only for failed/interrupted work, never immutable blockers or missing/rejected
+independent review. Failed/interrupted retries require an
 explicit warning about unknown provider outcomes/cost. Cancellation stops future
 work, but cannot undo an in-flight provider call.
+
+The separate **Accept reviewed drafts and continue** action appears only when the
+server reports `ownerReviewReady: true`: independent review has passed, local drafts
+are saved, and server-side readiness checks are satisfied. Owner confirmation warns
+that remaining bounded reasoning may make further live calls within the persistent
+budget reservation cap. The admin/CSRF-protected acknowledgement endpoint records
+the acceptance; it grants no publication, sending, release, or customer-contact
+authorization. Missing/rejected review and other immutable blocked states instead
+offer cancellation and guidance to create a corrected new mission.
 
 Lead workflows can optionally target an existing inbound conversation by its ID
 (available in Inbox). This is sent as `assetId` only when supplied. Steps requiring
