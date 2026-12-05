@@ -103,7 +103,11 @@ describe("consortium mission HTTP", () => {
       expect(mission.steps[0]?.hookResult?.code).toBe("REVIEW_DECISION_MISSING");
       expect(mission.steps.every((step) => step.result?.executionMode === "fixture")).toBe(true);
       expect(runtime.content.listArticles()).toHaveLength(0);
-      const denied = await post(base, `/consortium/missions/${body.mission.missionId}/acknowledge`, headers);
+      const deniedPath = `/consortium/missions/${body.mission.missionId}/acknowledge`;
+      expect((await post(base, deniedPath, headers)).status).toBe(400);
+      const pending = await (await fetch(`${base}/consortium/missions/${body.mission.missionId}`, { headers })).json() as { mission: { ownerReviewReady: boolean; ownerReviewJobIds: string[] } };
+      expect(pending.mission).toMatchObject({ ownerReviewReady: false, ownerReviewJobIds: [] });
+      const denied = await post(base, deniedPath, headers, { jobIds: [mission.steps[0]!.jobId] });
       expect(denied.status).toBe(409);
       expect((await denied.json() as { error: string }).error).toBe("OWNER_REVIEW_NOT_READY");
       const resumed = await post(base, `/consortium/missions/${body.mission.missionId}/resume`, headers);
@@ -143,7 +147,7 @@ describe("consortium mission HTTP", () => {
       await runtime.consortium.run(id);
       const result = await fetch(`${base}/consortium/missions/${id}`, { headers });
       const view = await result.json() as { mission: {
-        status: string; siteId: string; assetId: string; ownerReviewReady: boolean; records: Array<{ kind: string; id: string }>;
+        status: string; siteId: string; assetId: string; ownerReviewReady: boolean; ownerReviewJobIds: string[]; records: Array<{ kind: string; id: string }>;
         deliverables: Array<{ artifactId: string; revision: string; roleId: string }>;
         steps: Array<Record<string, unknown>>;
       } };
@@ -151,6 +155,9 @@ describe("consortium mission HTTP", () => {
       expect(view.mission.siteId).toBe("worksocial");
       expect(view.mission.assetId).toBe(rootRoleId === "A27" ? inbound.conversation.conversationId : "owner-content-target");
       expect(view.mission.ownerReviewReady).toBe(true);
+      const awaitingJobIds = runtime.consortium.get(id)!.steps.filter((step) => step.status === "awaiting_review").map((step) => step.jobId);
+      expect(awaitingJobIds.length).toBeGreaterThan(0);
+      expect(view.mission.ownerReviewJobIds).toEqual(awaitingJobIds);
       expect(view.mission.records).toHaveLength(1);
       expect(view.mission.records[0]?.kind).toBe(writerRole === "A13" ? "article_draft" : "reply_draft");
       expect(view.mission.steps[0]).not.toHaveProperty("inputPackage");
@@ -184,8 +191,24 @@ describe("consortium mission HTTP", () => {
         expect(runtime.inboxStore.read().sendOutcomes).toEqual([]);
       }
       const callCount = vi.mocked(runtime.consortiumRunner.enqueue).mock.calls.length;
-      const ack = await post(base, `/consortium/missions/${id}/acknowledge`, headers, {
-        actor: { username: "forged-owner", userId: "forged-id" },
+      const ackPath = `/consortium/missions/${id}/acknowledge`;
+      const malformed = [{}, { jobIds: [] }, { jobIds: "not-an-array" }, { jobIds: ["not-a-uuid"] },
+        { jobIds: [awaitingJobIds[0], awaitingJobIds[0]] },
+        { jobIds: Array.from({ length: 31 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`) }];
+      for (const body of malformed) {
+        const rejected = await post(base, ackPath, headers, body);
+        expect(rejected.status).toBe(400);
+        expect((await rejected.json() as { error: string }).error).toBe("INVALID_ACKNOWLEDGEMENT");
+      }
+      const notJson = await fetch(`${base}${ackPath}`, { method: "POST", headers, body: "{" });
+      expect(notJson.status).toBe(400);
+      expect((await notJson.json() as { error: string }).error).toBe("INVALID_JSON");
+      const changed = await post(base, ackPath, headers, { jobIds: ["00000000-0000-4000-8000-000000000000"] });
+      expect(changed.status).toBe(409);
+      expect((await changed.json() as { error: string }).error).toBe("OWNER_REVIEW_CHANGED");
+      expect(runtime.consortium.get(id)?.ownerAcknowledgements ?? []).toHaveLength(0);
+      const ack = await post(base, ackPath, headers, {
+        jobIds: view.mission.ownerReviewJobIds, actor: { username: "forged-owner", userId: "forged-id" },
       });
       expect(ack.status).toBe(200);
       await runtime.consortium.run(id);
@@ -204,7 +227,7 @@ describe("consortium mission HTTP", () => {
       expect(rawJournal.includes(headers["x-csrf-token"]!)).toBe(false);
       const ackView = await ack.json() as { mission: { ownerAcknowledgements: Array<{ actor: Record<string, unknown> }> } };
       expect(Object.keys(ackView.mission.ownerAcknowledgements[0]!.actor).sort()).toEqual(["userId", "username"]);
-      const repeated = await post(base, `/consortium/missions/${id}/acknowledge`, headers);
+      const repeated = await post(base, ackPath, headers, { jobIds: view.mission.ownerReviewJobIds });
       expect(repeated.status).toBe(200);
       expect(vi.mocked(runtime.consortiumRunner.enqueue)).toHaveBeenCalledTimes(callCount);
       expect(runtime.consortium.get(id)?.ownerAcknowledgements).toHaveLength(1);
