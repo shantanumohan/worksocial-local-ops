@@ -96,6 +96,8 @@ describe("opt-in Anthropic Messages HTTP transport (mocked, no spend)", () => {
     expect(prompt.envelope.expectedOutcome).toBe(env.expectedOutcome);
     expect(prompt.inputPackage).toEqual(compiled.package);
     expect(prompt.reviewContext).toEqual(reviewContext);
+    expect(prompt.proposalConstraints.instruction).toContain("proposedEffects: []");
+    expect(prompt.proposalConstraints.delegationRoleIds).toContain("A25");
     expect(prompt.instruction).toContain("review_verdict");
     expect(prompt.instruction).toContain("Do not infer approval from status or summary");
     expect(JSON.parse(prompt.reviewVerdictShape.content)).toMatchObject({ ...reviewContext, approved: false });
