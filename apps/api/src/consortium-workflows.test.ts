@@ -120,6 +120,32 @@ describe("consortium local workflow bridge", () => {
     expect(s.knowledge.listFacts()).toEqual([]);
   });
 
+  it("isolates concurrent same-asset goals by stable job context while preserving same-job stale checks", async () => {
+    const s = setup();
+    const firstRun = await s.writer(contentScope, "First owner's goal draft.");
+    const secondRun = await s.writer(contentScope, "Second owner's independent goal draft.");
+    const firstEvidence = s.bridge.collectEvidence({
+      ...contentScope, contextId: firstRun.jobId, objective: "First owner goal",
+    });
+    const firstReview = await s.bridge.reviewRun({ ...contentScope, run: firstRun, artifacts: firstEvidence });
+    const secondEvidence = s.bridge.collectEvidence({
+      ...contentScope, contextId: secondRun.jobId, objective: "Second owner goal on same asset",
+    });
+    expect(firstEvidence[0].artifactId).not.toBe(secondEvidence[0].artifactId);
+    expect(s.artifacts.getLatest(firstEvidence[0].artifactId)!.metadata.contextId).toBe(firstRun.jobId);
+    const secondReview = await s.bridge.reviewRun({ ...contentScope, run: secondRun, artifacts: secondEvidence });
+    expect(firstReview.ok).toBe(true);
+    expect(secondReview.ok).toBe(true);
+    expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run: firstRun, review: firstReview }).ok).toBe(true);
+    expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run: secondRun, review: secondReview }).ok).toBe(true);
+    expect(s.content.listArticles()).toHaveLength(2);
+    s.bridge.collectEvidence({
+      ...contentScope, contextId: firstRun.jobId, objective: "First owner goal edited after review",
+    });
+    expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run: firstRun, review: firstReview }).code).toBe("STALE_EVIDENCE");
+    expect(s.bridge.applyReviewedDeliverable({ ...contentScope, run: secondRun, review: secondReview }).ok).toBe(true);
+  });
+
   it("materializes a reviewed local article draft, persists restart-safe review, and never publishes or approves", async () => {
     const s = setup({ fileArtifacts: true });
     const evidence = s.bridge.collectEvidence({ ...contentScope, objective: "Draft from my supplied description only." });
