@@ -161,7 +161,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ClaudeRunner {
 
   const queue = new BoundedQueue<RoleJobRequest, RoleJobResult>({
     concurrency: options.concurrency ?? 4,
-    reservedUrgentSlots: 1,
+    reservedUrgentSlots: Math.min(1, (options.concurrency ?? 4) - 1),
     urgentMaxPriority: 1,
   });
   const modelId = options.defaultModelId ?? "claude-sonnet-4-5";
@@ -421,6 +421,16 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ClaudeRunner {
           delegationRoleIds: AGENT_ROLE_IDS,
           instruction: "For local content, SEO, lead and inbox drafting, return actual deliverables and proposedEffects: []. Do not invent a publishing, sending or CRM mutation operation. The application prepares any independent review and effect proposal. Only propose an effect when an explicit envelope objective names the exact supported operation and the role contract permits it; actionClass must be one of actionClasses. These values are schemas, not permissions. For typed child work use taskRequests with the full objective and only registered role IDs, subject to contract tool/fanout limits. Return no child tasks if the role cannot delegate.",
         },
+        delegationDirectory: contract.approvedTools.includes("task_request")
+          ? AGENT_ROLE_IDS.map((targetId) => {
+              const target = getAgentRoleContract(targetId);
+              return {
+                roleId: targetId, name: target.name,
+                inputKinds: target.inputKinds, outputKinds: target.outputKinds,
+              };
+            })
+          : [],
+        delegationInstruction: "Child task inputArtifactIds must name actual supplied artifacts or your typed deliverables whose kinds are accepted by the target role in delegationDirectory. Never relabel owner_goal as opportunity_brief, commercial_priority, content_brief, approved_facts or inbound_message. Never fabricate approved facts, evidence, customer messages or grants. Do not manufacture an input kind outside your role outputKinds just to pass a gate. If required typed evidence is missing, report the missing kinds and request that input honestly instead of emitting an invalid child task. A task request is a proposal and the scheduler enforces actual depth, fanout, input kinds and permissions.",
         outputShape: {
           roleId, jobId: envelope.jobId, status: "ok|error|needs_review",
           summary: "Brief factual summary", artifactIds: ["evidence artifact IDs"],

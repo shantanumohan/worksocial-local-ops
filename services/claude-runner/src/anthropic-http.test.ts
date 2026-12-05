@@ -69,6 +69,20 @@ describe("opt-in Anthropic Messages HTTP transport (mocked, no spend)", () => {
     expect(init.redirect).toBe("error");
   });
 
+  it("supports serial runner concurrency and supplies authoritative target input/output kinds", async () => {
+    const env = envelope("A01");
+    const fetchMock = vi.fn().mockResolvedValue(response(JSON.stringify(output(env))));
+    vi.stubGlobal("fetch", fetchMock);
+    const r = createClaudeRunner({ workspaceRoot: process.cwd(), concurrency: 1 });
+    expect((await r.enqueue({ envelope: env, requireLive: true })).status).toBe("succeeded");
+    const prompt = JSON.parse(JSON.parse(fetchMock.mock.calls[0]![1].body).messages[0].content);
+    expect(prompt.delegationDirectory).toHaveLength(30);
+    expect(prompt.delegationDirectory.find((role: { roleId: string }) => role.roleId === "A12"))
+      .toMatchObject({ inputKinds: ["opportunity_brief", "commercial_priority"], outputKinds: ["editorial_plan", "content_brief"] });
+    expect(prompt.delegationInstruction).toContain("Never relabel owner_goal");
+    expect(prompt.delegationInstruction).toContain("request that input honestly");
+  });
+
   it("includes full role contract, objective, actual compiled evidence and exact review binding", async () => {
     const env = envelope("A25");
     const nowIso = new Date().toISOString();
