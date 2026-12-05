@@ -63,7 +63,12 @@ async function settle() {
   for (let index = 0; index < 25; index++) await Promise.resolve();
 }
 
-function setup(options: { missions?: ReturnType<typeof mission>[]; live?: boolean; hidden?: boolean } = {}) {
+function setup(options: {
+  missions?: ReturnType<typeof mission>[];
+  live?: boolean;
+  hidden?: boolean;
+  budget?: { limitMinor: number; committedMinor: number; availableMinor: number; unknownAttempts: number };
+} = {}) {
   const elements = new Map<string, Element>();
   const get = (id: string) => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -82,7 +87,7 @@ function setup(options: { missions?: ReturnType<typeof mission>[]; live?: boolea
   const timeouts = new Map<number, () => void>();
   let timerId = 0;
   const list = options.missions ?? [];
-  const runtime = { liveAvailable: options.live ?? false, reason: "Test runtime", transport: "FILE_JOURNAL" };
+  const runtime = { liveAvailable: options.live ?? false, reason: "Test runtime", transport: "FILE_JOURNAL", budget: options.budget };
   const fetch = vi.fn(async (url: string, _opts: Record<string, unknown>) => {
     if (url.endsWith("/auth/session")) return response({ username: "owner", role: "owner", csrfToken: "test-csrf" });
     if (url.endsWith("/consortium/missions")) return response({ missions: list, runtime });
@@ -148,9 +153,23 @@ describe("agent mission console", () => {
     expect(app.get("mission-mode").value).toBe("fixture");
     expect(app.get("live-mode").disabled).toBe(true);
     expect(app.get("runtime-note").textContent).toContain("Live unavailable.");
+    expect(app.get("budget-note").textContent).toContain("No available balance is assumed");
     expect(text(app.get("mission-list"))).toContain("No missions yet");
     expect(app.get("btn-create").disabled).toBe(false);
     expect(app.timeouts.size).toBe(0);
+  });
+
+  it("shows reported budget minor units and unknown-outcome risk without inventing currency", async () => {
+    const app = setup({ budget: { limitMinor: 1000, committedMinor: 250, availableMinor: 750, unknownAttempts: 2 } });
+    await settle();
+    const budget = app.get("budget-note").textContent;
+    expect(budget).toContain("minor units");
+    expect(budget).toContain("limit 1000");
+    expect(budget).toContain("Committed 250");
+    expect(budget).toContain("Available 750");
+    expect(budget).toContain("Unknown-outcome attempts: 2");
+    expect(budget).toContain("unconfirmed cost");
+    expect(budget).not.toContain("$");
   });
 
   it("submits chosen workflow, evidence, role, and CSRF without duplicate create on polls", async () => {
