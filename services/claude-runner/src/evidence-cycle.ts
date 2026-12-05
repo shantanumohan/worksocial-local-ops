@@ -85,7 +85,7 @@ export type EvidenceCycleResult =
       reviewerRun: RoleJobResult;
       reviewVerdict: ReviewVerdict;
       usage: EvidenceCycleUsage;
-      executionMode: "fixture" | "live_cli";
+      executionMode: "fixture" | "live_cli" | "live_api";
     }
   | {
       ok: false;
@@ -601,7 +601,9 @@ export async function runEvidenceCycle(
         reviewerRun.costKind !== CostRecordingKind.ACTUAL,
     },
     executionMode:
-      requireLive || writerRun.executionMode === RoleExecutionMode.LIVE_CLI
+      writerRun.executionMode === RoleExecutionMode.LIVE_API
+        ? "live_api"
+        : requireLive || writerRun.executionMode === RoleExecutionMode.LIVE_CLI
         ? "live_cli"
         : "fixture",
   };
