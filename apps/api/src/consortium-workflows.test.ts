@@ -97,6 +97,22 @@ describe("consortium local workflow bridge", () => {
     expect(s.content.listArticles()).toEqual([]);
   });
 
+  it("preserves root owner context separately from a specialist delegated objective without upgrading facts", () => {
+    const s = setup();
+    const objective = "Owner root goal: café rooms.\nKeep the original wording.";
+    const ownerEvidenceText = "Owner source: a tentative room capacity, not independently verified.";
+    const delegatedObjective = "Model delegation: write a specific article draft.";
+    const evidence = s.bridge.collectEvidence({ ...contentScope, objective, ownerEvidenceText, delegatedObjective });
+    const source = JSON.parse(evidence[0].content!);
+    expect(source.ownerProvidedObjective).toBe(objective);
+    expect(source.ownerProvidedEvidenceText).toBe(ownerEvidenceText);
+    expect(source.delegatedObjective).toBe(delegatedObjective);
+    expect(source.facts).toEqual([]);
+    expect(source.missingEvidence).toContain("no_scoped_verified_facts; do_not_invent_business_claims");
+    expect(evidence[0].trustLabel).toBe(ArtifactTrustLabel.UNTRUSTED_SOURCE);
+    expect(s.knowledge.listFacts()).toEqual([]);
+  });
+
   it("materializes a reviewed local article draft, persists restart-safe review, and never publishes or approves", async () => {
     const s = setup({ fileArtifacts: true });
     const evidence = s.bridge.collectEvidence({ ...contentScope, objective: "Draft from my supplied description only." });
