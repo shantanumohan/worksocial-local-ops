@@ -7,6 +7,7 @@ import type { JobEnvelope } from "@worksocial/contracts";
 import { JobEnvelopeSchema } from "@worksocial/contracts";
 import {
   AGENT_ROLE_IDS,
+  ActionClass,
   CostRecordingKind,
   OutcomeLabel,
   RoleExecutionMode,
@@ -415,6 +416,11 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ClaudeRunner {
         contract,
         inputPackage: request.compiledPackage ?? null,
         reviewContext: request.reviewContext ?? null,
+        proposalConstraints: {
+          actionClasses: Object.values(ActionClass),
+          delegationRoleIds: AGENT_ROLE_IDS,
+          instruction: "For local content, SEO, lead and inbox drafting, return actual deliverables and proposedEffects: []. Do not invent a publishing, sending or CRM mutation operation. The application prepares any independent review and effect proposal. Only propose an effect when an explicit envelope objective names the exact supported operation and the role contract permits it; actionClass must be one of actionClasses. These values are schemas, not permissions. For typed child work use taskRequests with the full objective and only registered role IDs, subject to contract tool/fanout limits. Return no child tasks if the role cannot delegate.",
+        },
         outputShape: {
           roleId, jobId: envelope.jobId, status: "ok|error|needs_review",
           summary: "Brief factual summary", artifactIds: ["evidence artifact IDs"],
