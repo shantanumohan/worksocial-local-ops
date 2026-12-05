@@ -185,6 +185,53 @@ test("proxy rejects wrong origins, forged hosts and forwarded-origin bypasses be
   }
 });
 
+test("configured consortium live mode never enables legacy role controls outside the budget journal", async () => {
+  const allocated = await ports();
+  const env = envFor(allocated, {
+    WORKSOCIAL_MODEL_TRANSPORT: "anthropic_http",
+    WORKSOCIAL_ANTHROPIC_MODEL: "claude-sonnet-4-5",
+    ANTHROPIC_API_KEY: "unit-test-only",
+    WORKSOCIAL_CLAUDE_FIXTURE: "0",
+  });
+  const originalFetch = globalThis.fetch;
+  let modelRequests = 0;
+  globalThis.fetch = async () => {
+    modelRequests += 1;
+    throw new Error("Real model requests forbidden in startup smoke tests");
+  };
+  let app;
+  try {
+    app = await startApp({ env });
+    assert.equal(app.liveEnabled, true);
+    assert.equal(process.env.WORKSOCIAL_CLAUDE_FIXTURE, undefined);
+    const origin = `http://localhost:${allocated.port}`;
+    const login = await exchange(allocated.port, "/bff/auth/login", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ username: "owner", password: env.WORKSOCIAL_OWNER_PASSWORD }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers["set-cookie"][0].split(";")[0];
+    const headers = { origin, cookie, "x-csrf-token": JSON.parse(login.body).csrfToken };
+    const missions = await exchange(allocated.port, "/bff/consortium/missions", { headers });
+    assert.equal(missions.status, 200);
+    assert.equal(JSON.parse(missions.body).runtime.liveAvailable, true);
+    assert.equal(JSON.parse(missions.body).runtime.transport, "anthropic_http");
+    const legacy = await exchange(allocated.port, "/bff/roles/run", {
+      method: "POST", headers, body: JSON.stringify({ roleId: "A01" }),
+    });
+    assert.equal(legacy.status, 200);
+    assert.equal(JSON.parse(legacy.body).run.executionMode, "fixture");
+    const evaluation = await exchange(allocated.port, "/bff/roles/evaluate-fixture", {
+      method: "POST", headers, body: "{}",
+    });
+    assert.equal(evaluation.status, 200);
+    assert.equal(modelRequests, 0);
+  } finally {
+    await app?.close();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("HTTPS public origin gains Secure cookies and exactly rewrites origin without trusting forwarded headers", async () => {
   const allocated = await ports();
   const observed = [];

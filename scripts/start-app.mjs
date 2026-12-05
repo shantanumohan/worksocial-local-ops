@@ -196,7 +196,9 @@ export async function startApp({ env = process.env } = {}) {
   const modelEnvNames = ["WORKSOCIAL_CLAUDE_FIXTURE", "WORKSOCIAL_MODEL_TRANSPORT", "WORKSOCIAL_ANTHROPIC_MODEL", "ANTHROPIC_API_KEY"];
   const priorEnv = Object.fromEntries(modelEnvNames.map((key) => [key, process.env[key]]));
   const selectedEnv = {
-    WORKSOCIAL_CLAUDE_FIXTURE: config.liveEnabled ? "0" : "1",
+    // The legacy runner treats only "0" as live. Leave it unset for the
+    // separately configured consortium runner, whose budget journal gates calls.
+    WORKSOCIAL_CLAUDE_FIXTURE: config.liveEnabled ? undefined : "1",
     WORKSOCIAL_MODEL_TRANSPORT: env.WORKSOCIAL_MODEL_TRANSPORT,
     WORKSOCIAL_ANTHROPIC_MODEL: env.WORKSOCIAL_ANTHROPIC_MODEL,
     ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
