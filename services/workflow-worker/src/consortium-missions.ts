@@ -70,6 +70,7 @@ export type ConsortiumStepContext = {
   inputArtifacts: ArtifactRevisionRef[];
   artifacts: StoredArtifactRevision[];
   runner: ClaudeRunner;
+  isCancelled(): boolean;
 };
 export type CreateConsortiumMission = {
   objective: string;
@@ -104,7 +105,7 @@ export function createConsortiumMissionEngine(options: {
   runner: ClaudeRunner;
   siteId?: string;
   assetId?: string;
-  collectEvidence?: (input: { roleId: AgentRoleId; objective: string; siteId: string; assetId: string }) => ArtifactRevisionRef[];
+  collectEvidence?: (input: { roleId: AgentRoleId; objective: string; ownerEvidenceText: string; delegatedObjective: string; siteId: string; assetId: string }) => ArtifactRevisionRef[];
   onStepCompleted?: (context: ConsortiumStepContext) => Promise<ConsortiumHookResult>;
 }): ConsortiumMissionEngine {
   const missions = options.journal.read();
@@ -154,6 +155,7 @@ export function createConsortiumMissionEngine(options: {
   };
   const block = (mission: ConsortiumMission, step: ConsortiumStep, code: string, reason: string, requestId: string | null = null) => {
     mission.blocked.push({ code, reason, parentJobId: step.jobId, requestId });
+    step.status = "blocked";
     if (mission.status !== "cancelled") mission.status = "blocked";
   };
   const scopedRef = (artifact: StoredArtifactRevision, envelope: JobEnvelope): ArtifactRevisionRef => ({
@@ -174,6 +176,10 @@ export function createConsortiumMissionEngine(options: {
     const deliverables = (output.output as typeof output.output & {
       deliverables?: Array<{ artifactId: string; kind: string; title: string; content: string }>;
     }).deliverables ?? [];
+    if (deliverables.some((item) => !getAgentRoleContract(step.roleId).outputKinds.includes(item.kind))) {
+      block(mission, step, "OUTPUT_KIND_UNSUPPORTED", "Deliverable kind is not declared by its actual author role");
+      return;
+    }
     step.outputArtifacts = deliverables.map((item, index) => options.artifacts.put({
       // A model controls neither store identity nor mission/site/asset scope.
       artifactId: `consortium-${mission.missionId}-${step.jobId}-${index}`,
@@ -294,6 +300,16 @@ export function createConsortiumMissionEngine(options: {
       fanout++;
       const limits = getAgentRoleContract(task.toRoleId).resourceLimits;
       const refs = task.inputArtifactIds.map((id) => evidence.get(id)!);
+      const ownerSource = JSON.parse(mission.steps[0]!.inputRefs[0]!.content!) as { ownerProvidedEvidenceText: string };
+      const scoped = options.collectEvidence?.({
+        roleId: task.toRoleId, objective: mission.objective, ownerEvidenceText: ownerSource.ownerProvidedEvidenceText,
+        delegatedObjective: task.objective, siteId: parent.envelope.siteId, assetId: parent.envelope.assetId,
+      }) ?? [];
+      for (const ref of scoped) {
+        if (!refs.some((existing) => existing.artifactId === ref.artifactId)) {
+          refs.push({ ...ref, allowedGrantIds: [...ref.allowedGrantIds, parent.envelope.capabilityGrantId] });
+        }
+      }
       const envelope: JobEnvelope = {
         ...parent.envelope, jobId: randomUUID(), roleId: task.toRoleId, inputArtifactIds: refs.map((r) => r.artifactId),
         maxAttempts: Math.min(parent.envelope.maxAttempts, limits.maxAttempts),
@@ -318,6 +334,7 @@ export function createConsortiumMissionEngine(options: {
             missionId: mission.missionId, mode: mission.mode, envelope: copy(step.envelope), result: copy(step.result),
             inputPackage: copy(step.inputPackage), artifacts: copy(step.outputArtifacts), runner: auxiliaryRunner(mission, step),
             inputArtifacts: copy(step.inputRefs),
+            isCancelled: () => mission.status === "cancelled",
           }) : {};
           step.hookState = "completed";
           if (step.hookResult.status) step.status = step.hookResult.status;
@@ -325,6 +342,7 @@ export function createConsortiumMissionEngine(options: {
           if (step.hookResult.status === "blocked") block(mission, step, step.hookResult.code ?? "WORKFLOW_BLOCKED", step.summary);
         } catch {
           step.hookState = "interrupted";
+          if ((mission.status as ConsortiumStatus) === "cancelled") { save(mission); return; }
           mission.status = "interrupted";
           mission.error = "Workflow hook interrupted; explicit retry required, review outcome/cost may be unknown";
           save(mission); return;
@@ -378,7 +396,10 @@ export function createConsortiumMissionEngine(options: {
         createdAtIso: now(), metadata: { missionId, siteId: envelope.siteId, assetId: envelope.assetId, origin: "owner_supplied" },
       });
       const refs = [scopedRef(evidence, envelope)];
-      for (const ref of options.collectEvidence?.({ roleId: rootRoleId, objective: input.objective, siteId: envelope.siteId, assetId: envelope.assetId }) ?? []) {
+      for (const ref of options.collectEvidence?.({
+        roleId: rootRoleId, objective: input.objective, ownerEvidenceText: input.evidenceText ?? "",
+        delegatedObjective: input.objective, siteId: envelope.siteId, assetId: envelope.assetId,
+      }) ?? []) {
         refs.push({ ...ref, allowedGrantIds: [...ref.allowedGrantIds, envelope.capabilityGrantId] });
       }
       envelope.inputArtifactIds = refs.map((r) => r.artifactId);

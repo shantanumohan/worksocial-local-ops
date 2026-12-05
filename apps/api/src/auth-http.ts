@@ -606,6 +606,7 @@ export function createApiRuntime(options: {
     artifacts: createFileArtifactStore(options.stateDir),
     runner: consortiumRunner,
     collectEvidence(input) {
+      if (!["A01", "A13", "A26", "A27", "A28"].includes(input.roleId)) return [];
       const bridge = createConsortiumWorkflowBridge({
         content, inbox, knowledge, contentStore, inboxStore, artifacts: createFileArtifactStore(options.stateDir),
         runner: consortiumRunner, capabilityGrantId: "local-evidence-read", sourceRevision: "owner-mission-v1",
@@ -622,6 +623,7 @@ export function createApiRuntime(options: {
       });
       const scope = { roleId, siteId: context.envelope.siteId, assetId: context.envelope.assetId };
       const review = await bridge.reviewRun({ ...scope, run: context.result, artifacts: context.inputArtifacts });
+      if (context.isCancelled()) throw new ConsortiumMissionError("MISSION_CANCELLED", 409, "Mission cancelled; local record creation stopped");
       if (!review.ok) return {
         status: review.code === "REVIEW_DECISION_MISSING" ? "awaiting_review" : "blocked",
         code: review.code ?? "REVIEW_REQUIRED", reason: review.reason ?? "Independent review is required",
@@ -921,9 +923,19 @@ export async function handleApiRequest(
         if (!body || typeof body !== "object" || Array.isArray(body)) {
           json(res, 400, { error: "INVALID_MISSION" }, cors); return;
         }
+        const existing = runtime.consortium.list().some((mission) => mission.idempotencyKey === body.idempotencyKey);
+        let liveConfigured = true;
+        if (body.mode === "live") {
+          const execution = await runtime.consortiumRunner.getExecutionStatus();
+          liveConfigured = execution.configured && execution.transport !== "fixture";
+          if (!liveConfigured && !existing) {
+            json(res, 503, { error: "LIVE_NOT_CONFIGURED", reason: execution.reason }, cors);
+            return;
+          }
+        }
         const mission = runtime.consortium.create(body);
         json(res, 202, { mission: consortiumMissionView(mission) }, cors);
-        runtime.consortium.start(mission.missionId);
+        if (liveConfigured) runtime.consortium.start(mission.missionId);
         return;
       }
       const artifactMatch = /^\/consortium\/missions\/([a-f0-9-]{36})\/artifacts\/([^/]{1,250})$/.exec(url.pathname);
@@ -941,6 +953,13 @@ export async function handleApiRequest(
         return;
       }
       if (match && method === "POST" && match[2]) {
+        const current = runtime.consortium.get(match[1]!);
+        if (match[2] === "resume" && current?.mode === "live" && ["interrupted", "failed", "queued"].includes(current.status)) {
+          const execution = await runtime.consortiumRunner.getExecutionStatus();
+          if (!execution.configured || execution.transport === "fixture") {
+            json(res, 503, { error: "LIVE_NOT_CONFIGURED", reason: execution.reason }, cors); return;
+          }
+        }
         const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!) : runtime.consortium.cancel(match[1]!);
         json(res, 200, { mission: consortiumMissionView(mission) }, cors);
         if (match[2] === "resume" && mission.status === "queued") runtime.consortium.start(mission.missionId);

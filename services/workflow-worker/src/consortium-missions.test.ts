@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClaudeRunner, type RoleJobRequest, type RoleJobResult } from "@worksocial/claude-runner";
 import { createFileArtifactStore, createFileConsortiumJournal } from "@worksocial/persistence";
-import { RoleRunStatus, type AgentRoleId, type TypedTaskRequest } from "@worksocial/domain";
+import { RoleRunStatus, compileInputPackage, getAgentRoleContract, type AgentRoleId, type TypedTaskRequest } from "@worksocial/domain";
 import { createConsortiumMissionEngine, type ConsortiumMission } from "./consortium-missions.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function directory() { const dir = mkdtempSync(join(tmpdir(), "consortium-journal-")); dirs.push(dir); return dir; }
-function task(fromRoleId: AgentRoleId, toRoleId: AgentRoleId, id = "child", artifactId = "child-evidence"): TypedTaskRequest {
-  return { requestId: id, fromRoleId, toRoleId, objective: `Do ${toRoleId}`, parentDepth: 0, inputArtifactIds: [artifactId] };
+function task(fromRoleId: AgentRoleId, toRoleId: AgentRoleId, id = "child", artifactId: string | null = "child-evidence"): TypedTaskRequest {
+  return { requestId: id, fromRoleId, toRoleId, objective: `Do ${toRoleId}`, parentDepth: 0, inputArtifactIds: artifactId ? [artifactId] : [] };
 }
 function worker(handler?: (request: RoleJobRequest, result: RoleJobResult) => RoleJobResult | Promise<RoleJobResult>) {
   const runner = createClaudeRunner({ workspaceRoot: process.cwd(), forceFixture: true });
@@ -31,10 +31,19 @@ function setup(dir = directory(), runner = worker(), extra: Partial<Parameters<t
 }
 const create = (engine: ReturnType<typeof setup>["engine"], overrides: Partial<Parameters<typeof engine.create>[0]> = {}) =>
   engine.create({ objective: "Prepare grounded work", mode: "fixture", idempotencyKey: "owner-request", ...overrides });
-function branch(result: RoleJobResult, tasks: TypedTaskRequest[], kind = "probe_result"): RoleJobResult {
+function branch(result: RoleJobResult, tasks: TypedTaskRequest[], kind = getAgentRoleContract(result.roleId).outputKinds[0]!): RoleJobResult {
   return { ...result, output: { ...result.output!, taskRequests: tasks, deliverables: [
     { artifactId: "child-evidence", kind, title: "Actual persisted evidence", content: "Source content, not merely an output ID" },
   ] } };
+}
+function recordedFixtureEvidence(dir: string): NonNullable<Parameters<typeof createConsortiumMissionEngine>[0]["collectEvidence"]> {
+  return (input) => {
+    const stored = createFileArtifactStore(dir).put({
+      artifactId: `controlled-fixture-${input.roleId}`, kind: getAgentRoleContract(input.roleId).inputKinds[0]!,
+      content: "Controlled recorded test input, not a live observation", trustLabel: "untrusted_source", createdAtIso: new Date().toISOString(),
+    });
+    return [{ ...stored, capturedAtIso: stored.createdAtIso, maxAgeSeconds: 0, allowedGrantIds: [] }];
+  };
 }
 
 describe("FILE_JOURNAL consortium missions", () => {
@@ -76,12 +85,12 @@ describe("FILE_JOURNAL consortium missions", () => {
     let childStarted!: () => void;
     const started = new Promise<void>((resolve) => { childStarted = resolve; });
     const runner = worker((request, result) => {
-      if (request.envelope.roleId === "A01") return branch(result, [task("A01", "A19")]);
+      if (request.envelope.roleId === "A12") return branch(result, [task("A12", "A13")], "content_brief");
       childStarted();
       return new Promise<RoleJobResult>(() => {});
     });
     const original = setup(dir, runner);
-    const mission = create(original.engine);
+    const mission = create(original.engine, { rootRoleId: "A12" });
     void original.engine.run(mission.missionId);
     await started;
     const restarted = setup(dir);
@@ -158,13 +167,14 @@ describe("FILE_JOURNAL consortium missions", () => {
   });
 
   it("enforces actual depth, rather than a model's claimed parentDepth", async () => {
+    const dir = directory();
     const runner = worker((request, result) => {
       const role = request.envelope.roleId;
-      return role === "A01" ? branch(result, [task("A01", "A19")])
-        : role === "A19" ? branch(result, [task("A19", "A23")], "adapter_health")
-        : branch(result, [task("A23", "A24")], "defect_ticket");
+      return role === "A01" ? branch(result, [task("A01", "A19", "next", null)])
+        : role === "A19" ? branch(result, [task("A19", "A23", "next", null)])
+        : branch(result, [task("A23", "A24", "next", null)]);
     });
-    const { engine } = setup(undefined, runner);
+    const { engine } = setup(dir, runner, { collectEvidence: recordedFixtureEvidence(dir) });
     const mission = create(engine); await engine.run(mission.missionId);
     expect(engine.get(mission.missionId)?.steps.map((s) => s.depth)).toEqual([0, 1, 2]);
     expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("UNCONTROLLED_RECURSION");
@@ -179,8 +189,10 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(engine.get(mission.missionId)?.steps).toHaveLength(9);
     expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("FANOUT_EXCEEDED");
     // A separate valid one-child branch reaches the cycle guard.
-    const cycle = setup(undefined, worker((request, result) => request.envelope.roleId === "A01"
-      ? branch(result, [task("A01", "A19")]) : branch(result, [task("A19", "A01")], "owner_goal")));
+    const cycleDir = directory();
+    const cycle = setup(cycleDir, worker((request, result) => request.envelope.roleId === "A01"
+      ? branch(result, [task("A01", "A19", "next", null)]) : branch(result, [task("A19", "A01", "next", null)])),
+    { collectEvidence: recordedFixtureEvidence(cycleDir) });
     const second = create(cycle.engine); await cycle.engine.run(second.missionId);
     expect(cycle.engine.get(second.missionId)?.blocked[0]?.code).toBe("DELEGATION_CYCLE");
   });
@@ -206,5 +218,92 @@ describe("FILE_JOURNAL consortium missions", () => {
     expect(runner.enqueue).toHaveBeenCalledTimes(10);
     expect(engine.list()[0]?.blocked[0]?.code).toBe("BUDGET_EXHAUSTED");
     expect(setup(dir).engine.budget()).toEqual({ limitMinor: 1000, committedMinor: 1000, availableMinor: 0, unknownAttempts: 10 });
+  });
+
+  it.each(["during-provider", "after-provider"] as const)("recovers an A25 review %s without rerunning completed tasks", async (boundary) => {
+    const dir = directory();
+    let reached!: () => void;
+    const checkpoint = new Promise<void>((resolve) => { reached = resolve; });
+    const authorRunner = worker((request, result) => {
+      if (request.envelope.roleId === "A25" && boundary === "during-provider") {
+        reached(); return new Promise<RoleJobResult>(() => {});
+      }
+      return result;
+    });
+    let firstProcess = true;
+    const hook: NonNullable<Parameters<typeof createConsortiumMissionEngine>[0]["onStepCompleted"]> = async (context) => {
+      const compiled = compileInputPackage({
+        packageId: "bound-review-package", roleId: "A25", capabilityGrantId: context.envelope.capabilityGrantId,
+        sourceRevision: context.envelope.sourceRevision, nowIso: new Date().toISOString(),
+        artifacts: context.inputArtifacts.map((ref) => ({ ...ref, kind: "evidence_pack" })),
+      });
+      if (!compiled.ok) throw new Error(compiled.reason);
+      await context.runner.enqueue({
+        envelope: { ...context.envelope, jobId: "00000000-0000-4000-8000-000000000001", roleId: "A25",
+          idempotencyKey: "deterministic-bound-review", inputArtifactIds: compiled.package.entries.map((e) => e.artifactId), maxAttempts: 2 },
+        compiledPackage: compiled.package,
+      });
+      if (firstProcess && boundary === "after-provider") {
+        reached(); await new Promise<void>(() => {});
+      }
+      return { status: "awaiting_review", code: "OWNER_REVIEW_REQUIRED", reason: "Controlled test hook only; not model approval" };
+    };
+    const original = setup(dir, authorRunner, { onStepCompleted: hook });
+    const mission = create(original.engine, { rootRoleId: "A13" });
+    void original.engine.run(mission.missionId);
+    await checkpoint;
+    firstProcess = false;
+    const restarted = setup(dir, worker(), { onStepCompleted: hook });
+    expect(restarted.engine.get(mission.missionId)?.status).toBe("interrupted");
+    restarted.engine.resume(mission.missionId);
+    await restarted.engine.run(mission.missionId);
+    const recovered = restarted.engine.get(mission.missionId)!;
+    expect(recovered.status).toBe("awaiting_review");
+    expect(recovered.steps.map((s) => s.roleId)).toEqual(["A13", "A25"]);
+    expect(recovered.steps[0]?.attempts).toHaveLength(1);
+    expect(restarted.runner.enqueue).toHaveBeenCalledTimes(boundary === "during-provider" ? 1 : 0);
+    if (boundary === "during-provider") {
+      expect(recovered.steps[1]?.attempts).toHaveLength(2);
+      expect(restarted.runner.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+        envelope: expect.objectContaining({ idempotencyKey: "deterministic-bound-review/attempt/2" }),
+      }));
+    } else expect(recovered.steps[1]?.attempts).toHaveLength(1);
+  });
+
+  it("fails closed after a journal write failure instead of acknowledging an in-memory-only duplicate", async () => {
+    const { dir, runner, artifacts } = setup();
+    const write = vi.fn(() => { throw new Error("disk full"); });
+    const engine = createConsortiumMissionEngine({ journal: { read: () => [], write }, artifacts, runner });
+    expect(() => create(engine)).toThrow("disk full");
+    expect(() => create(engine)).toThrow("Journal write failed");
+    await engine.run(engine.list()[0]!.missionId);
+    expect(runner.enqueue).not.toHaveBeenCalled();
+    expect(write).toHaveBeenCalledOnce();
+    expect(createFileConsortiumJournal<ConsortiumMission>(dir).read()).toEqual([]);
+  });
+
+  it("rejects invented author output kinds before persistence or child scope expansion", async () => {
+    const { engine } = setup(undefined, worker((_request, result) => branch(result, [task("A01", "A19")], "approved_facts")));
+    const mission = create(engine); await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.blocked[0]?.code).toBe("OUTPUT_KIND_UNSUPPORTED");
+    expect(engine.get(mission.missionId)?.steps).toHaveLength(1);
+    expect(engine.get(mission.missionId)?.steps[0]?.outputArtifacts).toEqual([]);
+  });
+
+  it("caps the persisted graph at thirty calls and deduplicates parent request IDs", async () => {
+    const dir = directory();
+    const runner = worker((request, result) => request.envelope.roleId === "A01"
+      ? branch(result, Array.from({ length: 8 }, (_, index) => task("A01", "A19", `branch-${index}`, null)))
+      : request.envelope.roleId === "A19"
+        ? branch(result, Array.from({ length: 3 }, (_, index) => task("A19", "A23", `leaf-${index}`, null)))
+        : result);
+    const { engine } = setup(dir, runner, { collectEvidence: recordedFixtureEvidence(dir) });
+    const mission = create(engine); await engine.run(mission.missionId);
+    expect(engine.get(mission.missionId)?.steps).toHaveLength(30);
+    expect(engine.get(mission.missionId)?.blocked.map((b) => b.code)).toEqual(["MISSION_RUN_LIMIT", "MISSION_RUN_LIMIT", "MISSION_RUN_LIMIT"]);
+    const duplicate = setup(undefined, worker((_request, result) => branch(result, [task("A01", "A19"), task("A01", "A19")])));
+    const another = create(duplicate.engine); await duplicate.engine.run(another.missionId);
+    expect(duplicate.engine.get(another.missionId)?.blocked[0]?.code).toBe("DUPLICATE_REQUEST");
+    expect(duplicate.engine.get(another.missionId)?.steps).toHaveLength(2);
   });
 });
