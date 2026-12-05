@@ -36,6 +36,15 @@ work, but cannot undo an in-flight provider call.
 Lead workflows can optionally target an existing inbound conversation by its ID
 (available in Inbox). This is sent as `assetId` only when supplied. Steps requiring
 a conversation pause without one; the screen never fabricates inbound messages.
+The conversation picker loads existing names, channels, and explicit fixture/manual
+source labels; advanced ID entry remains available. No target is selected by default.
+Choosing Lead workflow also exposes an explicit manual-entry form for an actual
+incoming message supplied by the owner, with a required manual-source acknowledgement.
+It uses the admin/CSRF-protected `/inbox/manual-entry` endpoint and then selects the
+persisted conversation as the mission target. This only records local input: it
+does not sync a provider, send a message, or update a CRM. Manual-entry and mission
+requests keep independent retry keys; uncertain manual entry blocks mission launch
+until resolved or explicitly discarded with a duplicate-risk warning.
 
 An uncertain create response retains the original payload and idempotency key
 until a retry succeeds or the owner explicitly discards it after a duplicate-risk

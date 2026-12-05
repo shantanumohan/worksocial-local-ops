@@ -14,18 +14,20 @@ class Element {
   textContent = "";
   disabled = false;
   hidden = false;
+  checked = false;
   id = "";
   href = "";
   className = "";
   onclick?: () => unknown;
   onsubmit?: (event: { preventDefault: () => void }) => unknown;
   onchange?: (event: { target: Element }) => unknown;
+  onReset?: () => void;
 
   constructor(tagName = "div") { this.tagName = tagName; }
   appendChild(child: Element) { this.children.push(child); return child; }
   replaceChildren(...children: Element[]) { this.children = children; this.textContent = ""; }
   setAttribute(name: string, value: string) { this.attributes[name] = value; }
-  reset() {}
+  reset() { this.onReset?.(); }
   set innerHTML(_value: string) { throw new Error("Unsafe HTML rendering"); }
 }
 
@@ -68,6 +70,7 @@ function setup(options: {
   live?: boolean;
   hidden?: boolean;
   budget?: { limitMinor: number; committedMinor: number; availableMinor: number; unknownAttempts: number };
+  conversations?: Record<string, unknown>[];
 } = {}) {
   const elements = new Map<string, Element>();
   const get = (id: string) => {
@@ -77,6 +80,16 @@ function setup(options: {
   get("mission-role").value = "A01";
   get("mission-mode").value = "fixture";
   get("mission-workflow").value = "custom";
+  get("mission-form").onReset = () => {
+    for (const id of ["mission-asset", "mission-conversation", "mission-objective", "mission-evidence"]) get(id).value = "";
+    get("mission-workflow").value = "custom";
+    get("mission-mode").value = "fixture";
+    get("mission-role").value = "A01";
+  };
+  get("manual-entry-form").onReset = () => {
+    for (const id of ["manual-name", "manual-email", "manual-body"]) get(id).value = "";
+    get("manual-ack").checked = false;
+  };
   const handlers: Record<string, () => void> = {};
   const document = {
     hidden: options.hidden ?? false,
@@ -90,13 +103,15 @@ function setup(options: {
   const runtime = { liveAvailable: options.live ?? false, reason: "Test runtime", transport: "FILE_JOURNAL", budget: options.budget };
   const fetch = vi.fn(async (url: string, _opts: Record<string, unknown>) => {
     if (url.endsWith("/auth/session")) return response({ username: "owner", role: "owner", csrfToken: "test-csrf" });
+    if (url.endsWith("/inbox/conversations")) return response({ conversations: options.conversations ?? [] });
     if (url.endsWith("/consortium/missions")) return response({ missions: list, runtime });
     return response({ mission: list.find(m => url.endsWith(m.missionId)) });
   });
   const storage = new Map<string, string>();
   const location = { href: "" };
   const confirm = vi.fn(() => true);
-  const randomUUID = vi.fn(() => "request-1");
+  let uuid = 0;
+  const randomUUID = vi.fn(() => "request-" + (++uuid));
   const context = createContext({
     document, location, fetch, AbortController, confirm,
     window: { location: { origin: "https://console.test" }, addEventListener: vi.fn() },
@@ -109,12 +124,13 @@ function setup(options: {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];
   runInContext(script, context);
   const submit = () => get("mission-form").onsubmit!({ preventDefault() {} });
+  const submitManual = () => get("manual-entry-form").onsubmit!({ preventDefault() {} });
   const click = (label: string) => {
     const button = descendants(get("mission-detail")).find(el => el.tagName === "button" && el.textContent === label);
     expect(button, `Expected ${label} control`).toBeDefined();
     return button!.onclick!();
   };
-  return { get, fetch, location, confirm, randomUUID, timeouts, document, handlers, submit, click, runtime };
+  return { get, fetch, location, confirm, randomUUID, timeouts, document, handlers, submit, submitManual, click, runtime };
 }
 
 describe("agent mission console", () => {
@@ -230,6 +246,108 @@ describe("agent mission console", () => {
     expect(payload.objective).toBe("Lead workflow: Prepare a follow-up recommendation");
     expect(consortiumPage("/bff")).toContain('maxlength="200"');
     expect(consortiumPage("/bff")).toContain("does not create or fabricate inbound messages");
+  });
+
+  it("loads a safe customer/source conversation picker without auto-selecting a target", async () => {
+    const app = setup({ conversations: [
+      { conversationId: "conv-manual", customerDisplayName: '<img src=x onerror="x">', channel: "web_chat", fixtureOnly: false, status: "new", providerThreadId: "manual:request-1" },
+      { conversationId: "conv-fixture", customerDisplayName: "Sample customer", channel: "email", fixtureOnly: true, status: "open" },
+    ] });
+    await settle();
+    app.get("mission-workflow").value = "leads";
+    app.get("mission-workflow").onchange!({ target: app.get("mission-workflow") });
+    await settle();
+    expect(app.fetch.mock.calls.at(-1)![0]).toBe("/bff/inbox/conversations");
+    expect(app.get("lead-entry-section").hidden).toBe(false);
+    expect(text(app.get("mission-conversation"))).toContain('<img src=x onerror="x">');
+    expect(text(app.get("mission-conversation"))).toContain("MANUAL / local input");
+    expect(text(app.get("mission-conversation"))).toContain("Sample customer · email · FIXTURE");
+    expect(app.get("mission-asset").value).toBe("");
+    app.get("mission-conversation").value = "conv-fixture";
+    app.get("mission-conversation").onchange!({ target: app.get("mission-conversation") });
+    expect(app.get("mission-asset").value).toBe("conv-fixture");
+  });
+
+  it("requires explicit actual-message input and acknowledgement before manual entry", async () => {
+    const app = setup();
+    await settle();
+    await app.submitManual();
+    expect(app.fetch).toHaveBeenCalledTimes(2);
+    expect(app.get("manual-note").textContent).toContain("acknowledge");
+    app.get("manual-name").value = "Actual customer";
+    app.get("manual-body").value = "Can you share availability for next week?";
+    await app.submitManual();
+    expect(app.fetch).toHaveBeenCalledTimes(2);
+    app.get("manual-ack").checked = true;
+    app.get("manual-email").value = "customer@example.test";
+    app.fetch.mockResolvedValueOnce(response({
+      conversation: { conversationId: "conv-real", customerDisplayName: "Actual customer", channel: "web_chat", status: "open", fixtureOnly: false, providerThreadId: "manual:request-1" },
+      message: { messageId: "msg-real" }, duplicate: false, source: "manual_entry", externalEffects: "NONE",
+    }));
+    await app.submitManual();
+    const [url, options] = app.fetch.mock.calls.at(-1)!;
+    expect(url).toBe("/bff/inbox/manual-entry");
+    expect(options).toMatchObject({ method: "POST", headers: { "x-csrf-token": "test-csrf" }, credentials: "include" });
+    expect(JSON.parse(options.body as string)).toEqual({
+      idempotencyKey: "request-1", customerDisplayName: "Actual customer",
+      customerEmail: "customer@example.test", body: "Can you share availability for next week?",
+    });
+    expect(app.get("mission-asset").value).toBe("conv-real");
+    expect(app.get("mission-conversation").value).toBe("conv-real");
+    expect(app.get("manual-note").textContent).toContain("No provider sync, send, or CRM action");
+    expect(app.get("manual-body").value).toBe("");
+    app.get("mission-workflow").value = "leads";
+    app.get("mission-objective").value = "Prepare follow-up for review";
+    app.fetch.mockResolvedValueOnce(response({ mission: mission({ status: "completed" }) }, 202));
+    await app.submit();
+    const payload = JSON.parse(app.fetch.mock.calls.at(-1)![1].body as string);
+    expect(payload.assetId).toBe("conv-real");
+    expect(payload.idempotencyKey).toBe("request-2");
+    expect(payload.objective).toBe("Lead workflow: Prepare follow-up for review");
+  });
+
+  it("keeps manual-entry retries independent and blocks mission creation until outcome resolves", async () => {
+    const app = setup();
+    await settle();
+    app.get("manual-name").value = "Actual customer";
+    app.get("manual-body").value = "Please help with an office tour";
+    app.get("manual-ack").checked = true;
+    app.fetch.mockRejectedValueOnce(new Error("Connection lost"));
+    await app.submitManual();
+    expect(app.get("manual-note").textContent).toContain("Outcome uncertain");
+    expect(app.get("btn-manual").textContent).toBe("Retry same manual entry");
+    expect(app.get("manual-body").disabled).toBe(true);
+    expect(app.get("btn-create").disabled).toBe(true);
+    app.get("mission-objective").value = "Prepare follow-up";
+    await app.submit();
+    expect(app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST")).toHaveLength(1);
+    app.get("manual-body").value = "Changed DOM value must not be resubmitted";
+    app.fetch.mockResolvedValueOnce(response({
+      conversation: { conversationId: "conv-recovered", customerDisplayName: "Actual customer", channel: "web_chat", status: "open", providerThreadId: "manual:request-1" },
+      duplicate: true, source: "manual_entry", externalEffects: "NONE",
+    }));
+    await app.submitManual();
+    const posts = app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(posts[0][1].body).toBe(posts[1][1].body);
+    expect(app.randomUUID).toHaveBeenCalledTimes(1);
+    expect(app.get("manual-note").textContent).toContain("Recovered existing manual entry");
+    expect(app.get("mission-asset").value).toBe("conv-recovered");
+    expect(app.get("btn-create").disabled).toBe(false);
+  });
+
+  it("allows manual-entry correction after rejection without exposing external-send actions", async () => {
+    const app = setup();
+    await settle();
+    app.get("manual-name").value = "Actual customer";
+    app.get("manual-body").value = "An incoming request";
+    app.get("manual-ack").checked = true;
+    app.fetch.mockResolvedValueOnce(response({ error: "IDEMPOTENCY_CONFLICT" }, 409));
+    await app.submitManual();
+    expect(app.get("manual-name").disabled).toBe(false);
+    expect(app.get("btn-manual-abandon").hidden).toBe(true);
+    expect(app.get("manual-note").textContent).toContain("IDEMPOTENCY_CONFLICT");
+    expect(app.fetch.mock.calls.some(([url]) => /send|sync|crm/.test(url))).toBe(false);
   });
 
   it("retains idempotency after a server failure but allows correction after validation rejection", async () => {
