@@ -39,6 +39,11 @@ function descendants(element: Element): Element[] {
   return element.children.flatMap(child => [child, ...descendants(child)]);
 }
 
+const attempt = (attemptId = "attempt-1") => ({
+  attemptId, status: "completed", startedAtIso: "2026-12-05T20:00:00Z",
+  costMinor: 0, costKind: "fixture", reservedMinor: 0,
+});
+
 const mission = (overrides: Record<string, unknown> = {}) => ({
   missionId: "m-1",
   objective: "Prepare evidence-backed recommendations",
@@ -47,10 +52,12 @@ const mission = (overrides: Record<string, unknown> = {}) => ({
   createdAtIso: "2026-12-05T20:00:00Z",
   updatedAtIso: "2026-12-05T20:00:01Z",
   steps: [
-    { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", summary: "Delegated", attempts: 1 },
-    { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "running", summary: "Investigating", attempts: 1 },
+    { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", summary: "Delegated", attempts: [attempt()] },
+    { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "running", summary: "Investigating", attempts: [attempt("attempt-2")] },
   ],
   blocked: [],
+  deliverables: [],
+  records: [],
   restartSafe: true,
   execution: "FILE_JOURNAL",
   requiresAttention: false,
@@ -370,8 +377,8 @@ describe("agent mission console", () => {
       objective: payload, status: "blocked", requiresAttention: true, error: payload,
       blocked: [{ code: "REVIEW", reason: payload, parentJobId: "j-root", requestId: "r-1" }],
       steps: [
-        { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", attempts: 1, summary: payload },
-        { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "blocked", attempts: 2, summary: payload },
+        { jobId: "j-root", roleId: "A01", parentJobId: null, depth: 0, status: "completed", attempts: [attempt()], summary: payload },
+        { jobId: "j-child", roleId: "A02", parentJobId: "j-root", depth: 1, status: "blocked", attempts: [attempt(), attempt("attempt-2")], summary: payload },
       ],
     })] });
     await settle();
@@ -382,6 +389,49 @@ describe("agent mission console", () => {
     const links = descendants(app.get("mission-detail")).filter(el => el.tagName === "a");
     expect(links.map(link => link.href)).toContain("#mission-step-0");
     expect(app.timeouts.size).toBe(0);
+  });
+
+  it("reads actual scoped artifact text with trust/review metadata and preserves it across polling", async () => {
+    const metadata = { artifactId: "art/1", revision: 2, roleId: "A18", kind: "article", title: "Article draft", byteLength: 200, reviewStatus: "not_approved" };
+    const app = setup({ missions: [mission({
+      deliverables: [metadata], records: [{ kind: "content_article", id: "article-123" }],
+    })] });
+    await settle();
+    const draft = '# Actual generated draft\n<script>alert("untrusted")</script>\nSpecific article paragraphs.';
+    app.fetch.mockResolvedValueOnce(response({ artifact: { ...metadata, content: draft, trustLabel: "UNTRUSTED_GENERATED", checksum: "sha256:example" } }));
+    await app.click("Read Article draft");
+    expect(app.fetch.mock.calls.at(-1)![0]).toBe("/bff/consortium/missions/m-1/artifacts/art%2F1?revision=2");
+    expect(text(app.get("mission-detail"))).toContain(draft);
+    expect(text(app.get("mission-detail"))).toContain("UNTRUSTED_GENERATED");
+    expect(text(app.get("mission-detail"))).toContain("not_approved");
+    expect(text(app.get("mission-detail"))).toContain("sha256:example");
+    expect(text(app.get("mission-detail"))).toContain("content_article: article-123");
+    expect(text(app.get("mission-detail"))).toContain("does not approve, publish, send");
+    expect(text(app.get("mission-detail"))).toContain("1 attempts");
+    expect(text(app.get("mission-detail"))).toContain("Cost (minor units): 0");
+    expect(descendants(app.get("mission-detail")).find(el => el.href === "/content")).toBeDefined();
+    await app.get("btn-refresh").onclick!();
+    expect(text(app.get("mission-detail"))).toContain(draft);
+    expect(app.fetch.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
+  });
+
+  it("keeps scoped artifact errors visible and ignores superseded artifact reads", async () => {
+    const metadata = { artifactId: "art-1", revision: 1, roleId: "A26", kind: "reply", title: "Reply draft", byteLength: 100, reviewStatus: "owner_review_required" };
+    const second = { ...metadata, artifactId: "art-2", title: "Triage draft" };
+    const app = setup({ missions: [mission({ status: "completed", deliverables: [metadata, second] })] });
+    await settle();
+    app.fetch.mockResolvedValueOnce(response({ error: "Artifact is not part of this mission" }, 404));
+    await app.click("Read Reply draft");
+    expect(text(app.get("mission-detail"))).toContain("Artifact is not part of this mission");
+    let release!: (value: ReturnType<typeof response>) => void;
+    app.fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const stale = app.click("Read Reply draft");
+    app.fetch.mockResolvedValueOnce(response({ artifact: { ...second, content: "Actual triage recommendations", trustLabel: "UNTRUSTED_GENERATED", checksum: "sha256:new" } }));
+    await app.click("Read Triage draft");
+    release(response({ artifact: { ...metadata, content: "Stale reply must not replace triage", trustLabel: "UNTRUSTED_GENERATED", checksum: "sha256:old" } }));
+    await stale;
+    expect(text(app.get("mission-detail"))).toContain("Actual triage recommendations");
+    expect(text(app.get("mission-detail"))).not.toContain("Stale reply must not replace triage");
   });
 
   it("keeps review paused and only requests resume/recheck, never an approval", async () => {

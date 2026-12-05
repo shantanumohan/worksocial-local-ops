@@ -46,6 +46,15 @@ does not sync a provider, send a message, or update a CRM. Manual-entry and miss
 requests keep independent retry keys; uncertain manual entry blocks mission launch
 until resolved or explicitly discarded with a duplicate-risk warning.
 
+Recorded deliverables can be read inline through the mission-scoped artifact
+endpoint, pinned to their recorded revision. The reader renders the full returned
+content as plain text, including trust/review labels and checksum, never executable
+HTML. Open draft content remains visible across mission polls; superseded reads
+cannot overwrite a newer selection. Record references come only from the mission
+DTO, not generated text, with broad links to Content and Inbox. Reading a draft is
+not approval, publication, or permission to send. Attempt histories show status,
+reported cost/reservation in minor units, and explicitly unreported cost.
+
 An uncertain create response retains the original payload and idempotency key
 until a retry succeeds or the owner explicitly discards it after a duplicate-risk
 warning. Reads never submit missions. Polling runs only for queued/running

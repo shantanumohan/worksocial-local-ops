@@ -13,6 +13,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visi
 .trace-scroll { overflow:auto; }
 .trace-scroll td { overflow-wrap:anywhere; min-width:80px; }
 .mission-blocker { border-left:3px solid var(--warn); padding:.5rem .75rem; background:#fff8e7; margin:.5rem 0; overflow-wrap:anywhere; }
+.artifact-text { white-space:pre-wrap; overflow-wrap:anywhere; max-height:560px; overflow:auto; padding:.85rem; background:#f0f4f1; border:1px solid #c9d6cc; }
 #mission-objective, #detail-summary { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:800px) { .mission-layout, .mission-fields { grid-template-columns:1fr; } }
 `;
@@ -116,6 +117,9 @@ export const MISSION_SCRIPT = `
   let conversations = [];
   let conversationLoading = false;
   let conversationVersion = 0;
+  let artifactView = null;
+  let artifactController = null;
+  let artifactVersion = 0;
   const form = document.getElementById('mission-form');
   const manualForm = document.getElementById('manual-entry-form');
   const manualNote = document.getElementById('manual-note');
@@ -211,6 +215,75 @@ export const MISSION_SCRIPT = `
       conversationLoading = false;
       updateControls();
     }
+  }
+  async function loadArtifact(missionId, deliverable) {
+    if (!authenticated) return;
+    if (artifactController) artifactController.abort();
+    const controller = new AbortController();
+    artifactController = controller;
+    const version = ++artifactVersion;
+    artifactView = { missionId, deliverable, loading: true, artifact: null, error: null };
+    renderDetail();
+    try {
+      const { res, body } = await request('/consortium/missions/' + encodeURIComponent(missionId)
+        + '/artifacts/' + encodeURIComponent(deliverable.artifactId)
+        + '?revision=' + encodeURIComponent(deliverable.revision), { signal: controller.signal });
+      if (version !== artifactVersion) return;
+      if (!res.ok) throw new Error(message(body, 'Could not read artifact (HTTP ' + res.status + ').'));
+      artifactView.artifact = body.artifact;
+    } catch (error) {
+      if (version !== artifactVersion || error.name === 'AbortError') return;
+      artifactView.error = error.message;
+    } finally {
+      if (version === artifactVersion) {
+        artifactView.loading = false;
+        artifactController = null;
+        renderDetail();
+      }
+    }
+  }
+  function renderDeliverables(detail, mission) {
+    detail.appendChild(node('h3', 'Generated drafts / deliverables'));
+    detail.appendChild(node('p', 'Generated text is untrusted draft material. Reading it does not approve, publish, send, or authorize an external action.', 'warn'));
+    const deliverables = mission.deliverables || [];
+    if (!deliverables.length) detail.appendChild(node('p', 'No artifact deliverables recorded yet.', 'muted'));
+    for (const deliverable of deliverables) {
+      const item = node('div', null, 'mission-card');
+      const read = node('button', 'Read ' + deliverable.title, 'secondary');
+      read.type = 'button';
+      read.onclick = () => loadArtifact(mission.missionId, deliverable);
+      item.appendChild(read);
+      item.appendChild(node('p', deliverable.roleId + ' · ' + deliverable.kind + ' · revision '
+        + deliverable.revision + ' · ' + deliverable.byteLength + ' bytes · Review: ' + deliverable.reviewStatus, 'muted'));
+      detail.appendChild(item);
+    }
+    if (artifactView && artifactView.missionId === mission.missionId) {
+      const reader = node('div');
+      reader.setAttribute('aria-live', 'polite');
+      reader.appendChild(node('h3', artifactView.deliverable.title + ' · revision ' + artifactView.deliverable.revision));
+      if (artifactView.loading) reader.appendChild(node('p', 'Loading recorded artifact…', 'muted'));
+      else if (artifactView.error) reader.appendChild(node('p', artifactView.error + ' Select Read to retry.', 'warn'));
+      else if (artifactView.artifact) {
+        const artifact = artifactView.artifact;
+        reader.appendChild(node('p', 'Trust: ' + artifact.trustLabel + ' · Review: ' + artifact.reviewStatus, 'warn'));
+        reader.appendChild(node('p', 'Checksum: ' + artifact.checksum, 'muted'));
+        reader.appendChild(node('pre', artifact.content, 'artifact-text'));
+      }
+      detail.appendChild(reader);
+    }
+    detail.appendChild(node('h3', 'Local workflow records'));
+    const records = mission.records || [];
+    if (!records.length) detail.appendChild(node('p', 'No local workflow records reported.', 'muted'));
+    for (const record of records) detail.appendChild(node('p', record.kind + ': ' + record.id, 'muted'));
+    const links = node('p');
+    const content = node('a', 'Open Content workspace');
+    content.href = '/content';
+    const inbox = node('a', 'Open Inbox');
+    inbox.href = '/inbox';
+    links.appendChild(content);
+    links.appendChild(node('span', ' · '));
+    links.appendChild(inbox);
+    detail.appendChild(links);
   }
   function schedulePoll() {
     clearTimeout(timer);
@@ -311,6 +384,7 @@ export const MISSION_SCRIPT = `
         + ' · Request: ' + (blocker.requestId || 'none'), 'muted'));
       detail.appendChild(block);
     }
+    renderDeliverables(detail, mission);
     detail.appendChild(node('h3', 'Role tree / execution trace'));
     if (!mission.steps.length) {
       detail.appendChild(node('p', 'No role steps recorded yet.', 'muted'));
@@ -340,7 +414,17 @@ export const MISSION_SCRIPT = `
       row.appendChild(parent);
       textCell(row, step.depth);
       pillCell(row, step.status);
-      textCell(row, step.attempts);
+      const attemptsCell = node('td');
+      const attempts = node('details');
+      attempts.appendChild(node('summary', step.attempts.length + ' attempts'));
+      for (const attempt of step.attempts) {
+        attempts.appendChild(node('p', attempt.attemptId + ' · ' + attempt.status
+          + ' · Started ' + attempt.startedAtIso + ' · Finished ' + (attempt.finishedAtIso || 'not reported')
+          + ' · Cost (minor units): ' + (attempt.costMinor == null ? 'not reported' : attempt.costMinor)
+          + ' · ' + attempt.costKind + ' · Reserved ' + attempt.reservedMinor));
+      }
+      attemptsCell.appendChild(attempts);
+      row.appendChild(attemptsCell);
       textCell(row, step.summary);
       body.appendChild(row);
     }
@@ -551,7 +635,11 @@ export const MISSION_SCRIPT = `
     if (document.hidden) schedulePoll();
     else refresh();
   });
-  window.addEventListener('pagehide', stopReads);
+  window.addEventListener('pagehide', () => {
+    stopReads();
+    if (artifactController) artifactController.abort();
+    artifactVersion++;
+  });
   async function startMissions() {
     try {
       authenticated = !!(await ensureSession());
