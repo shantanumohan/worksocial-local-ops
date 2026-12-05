@@ -109,15 +109,19 @@ export function singleOriginHandler(config) {
       reject(400);
       return;
     }
+    const url = new URL(req.url, config.publicOrigin);
+    const isApi = url.pathname === "/bff" || url.pathname.startsWith("/bff/");
+    const consoleNavigation = !isApi &&
+      ["GET", "HEAD"].includes(req.method ?? "GET") &&
+      req.headers["sec-fetch-mode"] === "navigate" &&
+      ["document", "iframe"].includes(req.headers["sec-fetch-dest"]);
     const origin = req.headers.origin;
     if ((origin !== undefined && origin !== config.publicOrigin) ||
         (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") && origin !== config.publicOrigin) ||
-        req.headers["sec-fetch-site"] === "cross-site") {
+        (req.headers["sec-fetch-site"] === "cross-site" && !consoleNavigation)) {
       reject(403);
       return;
     }
-    const url = new URL(req.url, config.publicOrigin);
-    const isApi = url.pathname === "/bff" || url.pathname.startsWith("/bff/");
     const port = isApi ? config.apiPort : config.consolePort;
     const headers = cleanHeaders(req.headers);
     for (const name of Object.keys(headers)) {

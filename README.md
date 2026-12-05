@@ -46,6 +46,9 @@ ports. Forward the configured public `Host` unchanged: the launcher rejects
 other hosts and origins, ignores forwarded-host/proto headers, and requires the
 exact public `Origin` for mutations before rewriting the API's loopback origin.
 Cookies retain `HttpOnly` and `SameSite` protections, and API CSRF checks still apply.
+External links and preview iframes may open console HTML pages through safe
+GET/HEAD document navigation. This exception never applies to `/bff` API routes,
+cross-origin fetches, requests with an untrusted `Origin`, or unsafe methods.
 
 On reused state, the supplied credential must match the existing active owner.
 Changing an environment variable does **not** rotate an existing password:
