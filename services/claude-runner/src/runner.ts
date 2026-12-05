@@ -424,8 +424,12 @@ export function createClaudeRunner(options: ClaudeRunnerOptions): ClaudeRunner {
         outputShape: {
           roleId, jobId: envelope.jobId, status: "ok|error|needs_review",
           summary: "Brief factual summary", artifactIds: ["evidence artifact IDs"],
-          deliverables: [{ artifactId: "draft ID", kind: "role output kind", title: "Draft title", content: "Full usable draft, not a summary" }],
+          deliverables: [{ artifactId: "draft ID", kind: contract.outputKinds[0], title: "Draft title", content: "Full usable draft, not a summary" }],
           proposedEffects: [], taskRequests: [], modelConfidence: null,
+        },
+        deliverableConstraints: {
+          allowedKinds: contract.outputKinds,
+          instruction: "Every deliverable kind must exactly match one of allowedKinds. A13 writes article_draft; A26 triage_label or conversation_ownership; A27 reply_proposal; A28 lead_update_proposal or booking_handoff_request; A25 review_verdict. Do not substitute generic content_draft, draft, or summary kinds. Each content must contain the actual usable work product.",
         },
         reviewVerdictShape: request.reviewContext ? {
           artifactId: "unique-review-artifact-id", kind: "review_verdict", title: "Independent review",
