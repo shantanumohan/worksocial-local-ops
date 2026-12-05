@@ -30,6 +30,10 @@ export const MISSION_MARKUP = `
         <option value="leads">Lead workflow</option>
       </select>
       <p class="muted" id="workflow-help">The chosen workflow labels your objective. Publishing content or contacting leads still requires authorization.</p>
+      <label for="mission-asset">Target conversation ID (optional, for lead workflows)</label>
+      <input id="mission-asset" type="text" maxlength="200" aria-describedby="asset-help" placeholder="Existing inbound conversation ID" />
+      <p class="muted" id="asset-help">Find an existing conversation in <a href="/inbox">Inbox</a>.
+        Lead steps that need a conversation pause if no target is supplied. This does not create or fabricate inbound messages.</p>
       <label for="mission-objective">Objective</label>
       <textarea id="mission-objective" rows="3" required maxlength="3900" placeholder="Describe the outcome you want the consortium to work toward"></textarea>
       <label for="mission-evidence">Supporting evidence (optional)</label>
@@ -118,7 +122,7 @@ export const MISSION_SCRIPT = `
     refreshButton.disabled = busy || !authenticated;
     abandonButton.hidden = !pendingCreate;
     abandonButton.disabled = busy;
-    for (const id of ['mission-workflow', 'mission-objective', 'mission-evidence', 'mission-role', 'mission-mode']) {
+    for (const id of ['mission-workflow', 'mission-asset', 'mission-objective', 'mission-evidence', 'mission-role', 'mission-mode']) {
       document.getElementById(id).disabled = busy || !!pendingCreate;
     }
     document.getElementById('live-mode').disabled = !runtime.liveAvailable;
@@ -308,6 +312,8 @@ export const MISSION_SCRIPT = `
         mode,
         idempotencyKey: crypto.randomUUID()
       };
+      const assetId = document.getElementById('mission-asset').value.trim();
+      if (assetId) pendingCreate.assetId = assetId;
     }
     stopReads();
     busy = true;
