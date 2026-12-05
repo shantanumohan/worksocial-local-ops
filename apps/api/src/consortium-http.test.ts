@@ -7,7 +7,7 @@ import { LocalRole, RoleRunStatus } from "@worksocial/domain";
 import { createApiRuntime, handleApiRequest, type ApiRuntime } from "./auth-http.js";
 
 const dirs: string[] = [];
-afterEach(() => { vi.restoreAllMocks(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 async function withApi(run: (base: string, runtime: ApiRuntime, dir: string, headers: Record<string, string>) => Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), "consortium-http-")); dirs.push(dir);
   const runtime = createApiRuntime({ stateDir: dir, apiPort: 0, consolePort: 8788, ownerPassword: "test-password", evaluationStoreMode: "file" });
@@ -211,6 +211,34 @@ describe("consortium mission HTTP", () => {
       expect(runtime.content.listArticles().every((article) => article.status === "draft")).toBe(true);
       expect(runtime.content.listReceipts()).toEqual([]);
       expect(runtime.inbox.listMessages().filter((message) => message.direction === "outbound")).toEqual([]);
+    });
+  });
+
+  it("keeps legacy role routes fixture-only when global fixture is off and a model key is configured", async () => {
+    vi.stubEnv("WORKSOCIAL_CLAUDE_FIXTURE", "0");
+    vi.stubEnv("WORKSOCIAL_MODEL_TRANSPORT", "anthropic_http");
+    vi.stubEnv("WORKSOCIAL_ANTHROPIC_MODEL", "claude-sonnet-4-5");
+    vi.stubEnv("ANTHROPIC_API_KEY", "fake-key-for-regression-only");
+    const realFetch = globalThis.fetch;
+    const external: string[] = [];
+    vi.stubGlobal("fetch", (target: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const address = typeof target === "string" ? target : target instanceof URL ? target.href : target.url;
+      if (new URL(address).hostname === "127.0.0.1") return realFetch(target, init);
+      external.push(new URL(address).hostname);
+      return Promise.reject(new Error("external model call blocked by regression test"));
+    });
+    await withApi(async (base, runtime, _dir, headers) => {
+      expect(await runtime.runner.getExecutionStatus()).toMatchObject({ transport: "fixture", configured: false });
+      expect(await runtime.consortiumRunner.getExecutionStatus()).toMatchObject({ transport: "anthropic_http", configured: true });
+      const role = await post(base, "/roles/run", headers, { roleId: "A01" });
+      expect(role.status).toBe(200);
+      const roleBody = await role.json() as { run: { executionMode: string }; delegation: { runs: Array<{ executionMode: string }> } };
+      expect(roleBody.run.executionMode).toBe("fixture");
+      expect(roleBody.delegation.runs.every((run) => run.executionMode === "fixture")).toBe(true);
+      const evaluation = await post(base, "/roles/evaluate-fixture", headers);
+      expect(evaluation.status).toBe(200);
+      expect(runtime.runner.getBudgetAccount().reservedMinor).toBe(0);
+      expect(external).toEqual([]);
     });
   });
 
