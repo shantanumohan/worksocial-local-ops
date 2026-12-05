@@ -2,7 +2,7 @@ import { createContext, runInContext } from "node:vm";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { consortiumPage, missionsPage } from "../src/owner-pages.js";
-import { rolesPage } from "../src/pages.js";
+import { loginPage, rolesPage } from "../src/pages.js";
 import { startConsoleServer } from "../src/server.js";
 
 class Element {
@@ -142,6 +142,13 @@ function setup(options: {
 }
 
 describe("agent mission console", () => {
+  it("shows configured owner guidance on login without the fixture bootstrap hint", () => {
+    const html = loginPage("/bff");
+    const note = html.match(/<p class="note">([\s\S]*?)<\/p>/)?.[1];
+    expect(note).toBe("Sign in with your configured owner account. Local-only fixture setup is documented in the README.");
+    expect(html).not.toMatch(/bootstrap/i);
+    expect(html).toContain("/auth/login");
+  });
   it("keeps pilot missions while adding the consortium route and navigation", async () => {
     const pilot = missionsPage("/bff");
     expect(pilot).toContain("Create pilot mission");
@@ -483,7 +490,7 @@ describe("agent mission console", () => {
   });
 
   it("only accepts reviewed local drafts when the server declares readiness and the owner confirms", async () => {
-    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true })] });
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true, ownerReviewJobIds: ["j-root"] })] });
     await settle();
     expect(text(app.get("mission-detail"))).toContain("Independent review has passed");
     expect(app.timeouts.size).toBe(0);
@@ -496,10 +503,59 @@ describe("agent mission console", () => {
     await app.click("Accept reviewed drafts and continue");
     const [url, options] = app.fetch.mock.calls.at(-1)!;
     expect(url).toBe("/bff/consortium/missions/m-1/acknowledge");
-    expect(options).toMatchObject({ method: "POST", body: "{}", headers: { "x-csrf-token": "test-csrf" } });
+    expect(options).toMatchObject({ method: "POST", body: JSON.stringify({ jobIds: ["j-root"] }), headers: { "x-csrf-token": "test-csrf" } });
     expect(text(app.get("mission-detail"))).not.toContain("Accept reviewed drafts and continue");
     expect(app.fetch.mock.calls.some(([path]) => path.includes("/resume"))).toBe(false);
     expect(app.timeouts.size).toBe(0);
+  });
+
+  it("hides acceptance unless readiness includes a valid nonempty exact job set", async () => {
+    for (const ownerReviewJobIds of [undefined, [], [""], ["j-root", "j-root"], [12], "j-root"]) {
+      const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true, ownerReviewJobIds })] });
+      await settle();
+      const buttons = descendants(app.get("mission-detail")).filter(el => el.tagName === "button").map(el => el.textContent);
+      expect(buttons).not.toContain("Accept reviewed drafts and continue");
+      expect(app.fetch.mock.calls.some(([, options]) => options.method === "POST")).toBe(false);
+    }
+  });
+
+  it("copies the reviewed job set at click and keeps the submitted set stable while pending", async () => {
+    const ids = ["j-root", "j-reviewed"];
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true, ownerReviewJobIds: ids })] });
+    await settle();
+    app.confirm.mockImplementationOnce(() => {
+      ids.splice(0, ids.length, "j-next-draft");
+      return true;
+    });
+    let release!: (value: ReturnType<typeof response>) => void;
+    app.fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const pending = app.click("Accept reviewed drafts and continue");
+    await app.click("Accept reviewed drafts and continue");
+    const posts = app.fetch.mock.calls.filter(([, options]) => options.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0][1].body as string)).toEqual({ jobIds: ["j-root", "j-reviewed"] });
+    release(response({ mission: mission({ status: "completed" }) }));
+    await pending;
+    expect(posts[0][1].body).toBe(JSON.stringify({ jobIds: ["j-root", "j-reviewed"] }));
+  });
+
+  it("refreshes changed review evidence without automatically accepting a new job set", async () => {
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true, ownerReviewJobIds: ["j-reviewed-old"] })] });
+    await settle();
+    const changed = mission({ status: "awaiting_review", objective: "Read current changed drafts", ownerReviewReady: true, ownerReviewJobIds: ["j-reviewed-new"] });
+    app.fetch.mockResolvedValueOnce(response({ error: "OWNER_REVIEW_CHANGED" }, 409));
+    app.fetch.mockResolvedValueOnce(response({ missions: [changed], runtime: app.runtime }));
+    app.fetch.mockResolvedValueOnce(response({ mission: changed }));
+    await app.click("Accept reviewed drafts and continue");
+    expect(app.get("note").textContent).toContain("Review changed. Read the current drafts");
+    expect(app.get("note").textContent).toContain("No acceptance of a new job set was sent automatically");
+    expect(text(app.get("mission-detail"))).toContain("Read current changed drafts");
+    const posts = app.fetch.mock.calls.filter(([, options]) => options.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0][1].body as string)).toEqual({ jobIds: ["j-reviewed-old"] });
+    expect(app.fetch.mock.calls.slice(-2).map(([url]) => url)).toEqual([
+      "/bff/consortium/missions", "/bff/consortium/missions/m-1",
+    ]);
   });
 
   it("warns of uncertain cost on retry and requires cancellation confirmation", async () => {
@@ -521,7 +577,7 @@ describe("agent mission console", () => {
   });
 
   it("shows server readiness rejection without inventing acceptance and displays recorded acknowledgements", async () => {
-    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true })] });
+    const app = setup({ missions: [mission({ status: "awaiting_review", ownerReviewReady: true, ownerReviewJobIds: ["j-root"] })] });
     await settle();
     app.fetch.mockResolvedValueOnce(response({ error: "OWNER_REVIEW_NOT_READY" }, 409));
     await app.click("Accept reviewed drafts and continue");
@@ -538,7 +594,7 @@ describe("agent mission console", () => {
     expect(text(app.get("mission-detail"))).toContain("Draft acceptance recorded: Owner");
     expect(text(app.get("mission-detail"))).toContain("LOCAL_DRAFT_REVIEW_ONLY");
     const payloads = app.fetch.mock.calls.filter(([, opts]) => opts.method === "POST").map(([, opts]) => JSON.parse(opts.body as string));
-    expect(payloads).toEqual([{}, {}]);
+    expect(payloads).toEqual([{ jobIds: ["j-root"] }, { jobIds: ["j-root"] }]);
   });
 
   it("pauses polling while hidden and resumes with a single timer while active", async () => {
