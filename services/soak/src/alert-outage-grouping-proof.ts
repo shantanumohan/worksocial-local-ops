@@ -854,6 +854,80 @@ export function proofThirtyAlertsOneOutageGrouped(
     details.push(`J45 grouping unexpectedly ${JSON.stringify(j45Incidents)}`);
   }
 
+  const j46Key = "provider:fixture-crm";
+  const j46Split = `provider:\u180bfix\u180cture-crm`;
+  const j46Alerts = [
+    createProbeAlert({
+      alertId: "j46-a1",
+      outageKey: j46Split,
+      source: "probe-j46",
+      raisedAtIso: new Date(baseMs + 50_000).toISOString(),
+      severity: AlertSeverity.P2,
+      message: "J46 Mongolian FVS",
+    }),
+    createProbeAlert({
+      alertId: "j46-a2",
+      outageKey: j46Key,
+      source: "probe-j46",
+      raisedAtIso: new Date(baseMs + 50_500).toISOString(),
+      severity: AlertSeverity.P1,
+      message: "J46 canonical",
+    }),
+  ];
+  const j46Incidents = groupAlertsIntoIncidents({
+    alerts: j46Alerts,
+    incidentIdForOutageKey: (k) => `inc-${k.replace(/[^a-z0-9-]/gi, "-")}`,
+  });
+  if (
+    j46Incidents.length === 1 &&
+    j46Incidents[0]!.outageKey === j46Key &&
+    j46Incidents[0]!.alertCount === 2
+  ) {
+    details.push(
+      "J46: Mongolian variation-selector outageKey collapsed — no split incident",
+    );
+  } else {
+    passed = false;
+    details.push(`J46 grouping unexpectedly ${JSON.stringify(j46Incidents)}`);
+  }
+
+  const j47Key = primaryOutage;
+  const j47Split = `host:\u034flocal\u061c-1`;
+  const j47Alerts = [
+    createProbeAlert({
+      alertId: "j47-a1",
+      outageKey: j47Split,
+      source: "probe-j47",
+      raisedAtIso: new Date(baseMs + 51_000).toISOString(),
+      severity: AlertSeverity.P2,
+      message: "J47 CGJ/ALM",
+    }),
+    createProbeAlert({
+      alertId: "j47-a2",
+      outageKey: j47Key,
+      source: "probe-j47",
+      raisedAtIso: new Date(baseMs + 51_500).toISOString(),
+      severity: AlertSeverity.P1,
+      message: "J47 canonical",
+    }),
+  ];
+  const j47Incidents = groupAlertsIntoIncidents({
+    alerts: j47Alerts,
+    incidentIdForOutageKey: (k) => `inc-${k.replace(/[^a-z0-9-]/gi, "-")}`,
+  });
+  if (
+    j47Incidents.length === 1 &&
+    j47Incidents[0]!.outageKey === j47Key &&
+    j47Incidents[0]!.alertCount === 2
+  ) {
+    details.push(
+      "J47: CGJ/Arabic-letter-mark outageKey collapsed — no split incident",
+    );
+  } else {
+    passed = false;
+    details.push(`J47 grouping unexpectedly ${JSON.stringify(j47Incidents)}`);
+  }
+
   details.push(
     "liveProviderSuccessClaimed=false liveProviderWiring=NOT_WIRED externalEffects=NONE",
   );

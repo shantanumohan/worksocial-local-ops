@@ -467,6 +467,44 @@ describe("alert outage grouping (T-X068)", () => {
     expect(incidents[0]!.outageKey).toBe(key);
   });
 
+  it("collapses Mongolian variation-selector splits (T-X068 J46)", () => {
+    const key = "provider:fixture-crm";
+    const split = `provider:\u180bfix\u180cture-crm`;
+    expect(normalizeOutageKey(split)).toBe(key);
+    const split2 = `\u180d${key}`;
+    expect(normalizeOutageKey(split2)).toBe(key);
+    const alerts = [
+      alertAt(1, split, 0),
+      alertAt(2, key, 1000),
+    ];
+    const incidents = groupAlertsIntoIncidents({
+      alerts,
+      incidentIdForOutageKey: (k) => `inc-${k}`,
+    });
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]!.outageKey).toBe(key);
+    expect(incidents[0]!.externalEffects).toBe("NONE");
+  });
+
+  it("collapses CGJ and Arabic letter mark splits (T-X068 J47)", () => {
+    const key = "host:local-1";
+    const split = `host:\u034flocal\u061c-1`;
+    expect(normalizeOutageKey(split)).toBe(key);
+    const split2 = `\u061c${key}\u034f`;
+    expect(normalizeOutageKey(split2)).toBe(key);
+    const alerts = [
+      alertAt(1, split, 0),
+      alertAt(2, key, 1000, AlertSeverity.P0),
+    ];
+    const incidents = groupAlertsIntoIncidents({
+      alerts,
+      incidentIdForOutageKey: (k) => `inc-${k}`,
+    });
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]!.outageKey).toBe(key);
+    expect(incidents[0]!.severity).toBe(AlertSeverity.P0);
+  });
+
   it("collapses hangul filler splits in outageKey (T-X068 J44)", () => {
     const key = "capability:gsc-fetch";
     const split = `capability:\u115fgsc\u1160-fetch`;
