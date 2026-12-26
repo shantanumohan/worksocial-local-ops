@@ -1574,6 +1574,139 @@ export function proofIncompatibleWorkflowUpgradeBlockedOrRetained(
     );
   }
 
+  const runningPhaseReasonS69 = createWorkflowInstance({
+    workflowId: `wf-tx067-running-phase-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.RUNNING,
+    nowIso,
+  });
+  const runningPhaseReasonDecisionS69 = evaluateWorkflowDefinitionUpgrade({
+    instance: runningPhaseReasonS69,
+    proposed: {
+      definitionVersion: "2.0.0",
+      compatibilityEpoch: "epoch-b",
+      breakingRevision: 1,
+      breakingChange: true,
+    },
+    nowIso,
+  });
+  if (
+    runningPhaseReasonDecisionS69.code ===
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED &&
+    runningPhaseReasonDecisionS69.reasons.some((r) =>
+      r.includes("phase=RUNNING"),
+    )
+  ) {
+    details.push("S69 RUNNING block reasons name phase=RUNNING");
+  } else {
+    passed = false;
+    details.push(
+      `S69 RUNNING+phase unexpectedly ${JSON.stringify(runningPhaseReasonDecisionS69)}`,
+    );
+  }
+
+  const applyingCompatStampS70 = createWorkflowInstance({
+    workflowId: `wf-tx067-applying-stamp-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.APPLYING,
+    nowIso,
+  });
+  const applyingCompatStampIsoS70 = "2026-11-22T23:30:00.000Z";
+  const applyingCompatStampDecisionS70 = evaluateWorkflowDefinitionUpgrade({
+    instance: applyingCompatStampS70,
+    proposed: {
+      definitionVersion: "1.2.0",
+      compatibilityEpoch: "epoch-a",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso: applyingCompatStampIsoS70,
+  });
+  if (
+    applyingCompatStampDecisionS70.code ===
+      WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED &&
+    applyingCompatStampDecisionS70.instance.updatedAtIso ===
+      applyingCompatStampIsoS70
+  ) {
+    details.push("S70 APPLYING compatible upgrade stamps updatedAtIso");
+  } else {
+    passed = false;
+    details.push(
+      `S70 APPLYING+stamp unexpectedly ${JSON.stringify(applyingCompatStampDecisionS70)}`,
+    );
+  }
+
+  const runningBlockStampS71 = createWorkflowInstance({
+    workflowId: `wf-tx067-running-block-stamp-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.RUNNING,
+    nowIso,
+  });
+  const runningBlockStampIsoS71 = "2026-11-22T23:45:00.000Z";
+  const runningBlockStampDecisionS71 = evaluateWorkflowDefinitionUpgrade({
+    instance: runningBlockStampS71,
+    proposed: {
+      definitionVersion: "2.0.0",
+      compatibilityEpoch: "epoch-b",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso: runningBlockStampIsoS71,
+  });
+  if (
+    runningBlockStampDecisionS71.code ===
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED &&
+    runningBlockStampDecisionS71.instance.updatedAtIso ===
+      runningBlockStampIsoS71 &&
+    runningBlockStampDecisionS71.instance.pin.definitionVersion === "1.0.0"
+  ) {
+    details.push("S71 RUNNING block stamps updatedAtIso; pin version unchanged");
+  } else {
+    passed = false;
+    details.push(
+      `S71 RUNNING+block-stamp unexpectedly ${JSON.stringify(runningBlockStampDecisionS71)}`,
+    );
+  }
+
+  const completeCompatStampS72 = createWorkflowInstance({
+    workflowId: `wf-tx067-complete-stamp-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.COMPLETE,
+    nowIso,
+  });
+  const completeCompatStampIsoS72 = "2026-11-23T00:00:00.000Z";
+  const completeCompatStampDecisionS72 = evaluateWorkflowDefinitionUpgrade({
+    instance: completeCompatStampS72,
+    proposed: {
+      definitionVersion: "1.0.1",
+      compatibilityEpoch: "epoch-a",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso: completeCompatStampIsoS72,
+  });
+  if (
+    completeCompatStampDecisionS72.code ===
+      WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED &&
+    completeCompatStampDecisionS72.instance.updatedAtIso ===
+      completeCompatStampIsoS72
+  ) {
+    details.push("S72 COMPLETE compatible upgrade stamps updatedAtIso");
+  } else {
+    passed = false;
+    details.push(
+      `S72 COMPLETE+stamp unexpectedly ${JSON.stringify(completeCompatStampDecisionS72)}`,
+    );
+  }
+
   details.push(
     "liveProviderSuccessClaimed=false externalEffects=NONE temporalWiring=NOT_WIRED",
   );
