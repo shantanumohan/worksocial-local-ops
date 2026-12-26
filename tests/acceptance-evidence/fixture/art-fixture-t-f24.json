@@ -3,13 +3,13 @@
   "caseId": "T-F24",
   "environment": "fixture",
   "redacted": true,
-  "summary": "Fixture ACCEPTED for T-F24 (Recover, rotate access and reconcile)\nproof=recover_rotate_reconcile applyCount=1 :: Health timeline events=2 hostRun=rec-34f87e48-57d6-4b14-92c9-fc2fbd9e8feb classification=ACTIVE_INCIDENT | Capability stop recorded stopIds=stop-host-rec-34f87e48-57d6-4b14-92c9-fc2fbd9e8feb,stop-prov-rec-dd0f8923-158d-467d-9faa-2cca140d01b3 | Rotation record rot-6ca3ef6a-890c-4c57-9cd6-1e00e57335c9 localSwitchComplete=true secretsExported=false liveProviderRevoke=NOT_WIRED | Reconciliation receipts artifact=art-uro-rec-5aa10b57-281a-432d-af17-ef20dcb6c3be classification=UNKNOWN_REMOTE_OUTCOME externalEffects=NONE | Offboarding manifest ob-afbb3cfa-f9d8-4780-96c5-8278485ca5f5 residualObligations=5 providerRevoke=BLOCKED_NOT_WIRED catalogClaim=NOT_RUN (fixture ACCEPTED via soak only) | Recovery test runs passed=3 liveRecoveryClaim=NOT_RUN | liveProviderSuccessClaimed=false externalEffects=NONE\nliveProviderSuccessClaimed=false externalEffects=NONE",
+  "summary": "Fixture ACCEPTED for T-F24 (Recover, rotate access and reconcile)\nproof=recover_rotate_reconcile applyCount=1 :: Health timeline events=2 hostRun=rec-14eb60c7-a9cf-4425-8180-1b1a91a0a8e2 classification=ACTIVE_INCIDENT | Capability stop recorded stopIds=stop-host-rec-14eb60c7-a9cf-4425-8180-1b1a91a0a8e2,stop-prov-rec-1b09ccbd-3dcf-481d-8fc5-979318a12432 | Rotation record rot-f0294fd3-8026-4185-96e6-99bb02c05a9b localSwitchComplete=true secretsExported=false liveProviderRevoke=NOT_WIRED | Reconciliation receipts artifact=art-uro-rec-8dc4ac75-bddd-4840-a8e9-826e57f70876 classification=UNKNOWN_REMOTE_OUTCOME externalEffects=NONE | Offboarding manifest ob-45ad7b0b-53dc-4ce0-93af-d30bea746187 residualObligations=5 providerRevoke=BLOCKED_NOT_WIRED catalogClaim=NOT_RUN (fixture ACCEPTED via soak only) | Recovery test runs passed=3 liveRecoveryClaim=NOT_RUN | liveProviderSuccessClaimed=false externalEffects=NONE\nliveProviderSuccessClaimed=false externalEffects=NONE",
   "proofKinds": [
     "recover_rotate_reconcile"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-f24.json",
-  "createdAtIso": "2026-12-26T20:37:44.797Z",
+  "createdAtIso": "2026-12-26T20:59:25.521Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-f24-28146cface60"
+  "uniqueSourceArtifactId": "art-fixture-t-f24-8ef886db28b7"
 }
