@@ -474,6 +474,40 @@ describe("SSE gap after offline UI (T-X062)", () => {
     expect(infCover.liveProviderSuccessClaimed).toBe(false);
   });
 
+  it("F45 refuses -Infinity coversThroughSeq while gap pending without clearing floor", () => {
+    let cursor = createSseUiCursor({
+      lastAppliedSeq: 8,
+      stateDigest: "digest-seq-8",
+    });
+    cursor = markSseUiOffline(cursor);
+    const gap = evaluateSseEventAfterOffline({
+      cursor,
+      event: { seq: 12, payloadId: "e-gap-12" },
+      reconnecting: true,
+    });
+    expect(gap.cursor.minResyncThroughSeq).toBe(12);
+
+    const negInfCover = applySseFullStateResync({
+      cursor: gap.cursor,
+      snapshot: {
+        revision: 9,
+        coversThroughSeq: Number.NEGATIVE_INFINITY,
+        entityCount: 3,
+        stateDigest: "digest-snap-neg-inf-cover",
+      },
+    });
+    expect(negInfCover.code).toBe("SNAPSHOT_INSUFFICIENT_COVERAGE");
+    expect(negInfCover.allowedIncremental).toBe(false);
+    expect(negInfCover.fullStateResyncRequired).toBe(true);
+    expect(negInfCover.cursor.lastAppliedSeq).toBe(8);
+    expect(negInfCover.cursor.minResyncThroughSeq).toBe(12);
+    expect(negInfCover.cursor.stateDigest).toBe("digest-seq-8");
+    expect(negInfCover.liveProviderWiring).toBe("NOT_WIRED");
+    expect(negInfCover.externalEffects).toBe("NONE");
+    expect(negInfCover.chatgptAdsAccess).toBe("ACCESS_BLOCKED");
+    expect(negInfCover.liveProviderSuccessClaimed).toBe(false);
+  });
+
   it("F37 refuses negative seq without mutating cursor", () => {
     const cursor = createSseUiCursor({
       lastAppliedSeq: 5,

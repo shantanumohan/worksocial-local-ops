@@ -1,9 +1,9 @@
 /**
  * Fixture proof for T-X062 — SSE gap after offline UI → full-state resync.
- * Hillclimb F32–F44: liveProviderWiring=NOT_WIRED; chatgptAdsAccess=ACCESS_BLOCKED;
+ * Hillclimb F32–F45: liveProviderWiring=NOT_WIRED; chatgptAdsAccess=ACCESS_BLOCKED;
  * LIVE_SSE_CLAIM_REFUSED for live VERIFIED / live SSE wire; STILL_OFFLINE;
  * regressive snapshot refuse; online gap; pending-gap blocks invent;
- * covering-beyond; invalid seq refuse; NaN/+Infinity coversThroughSeq refuse (F43/F44).
+ * covering-beyond; invalid seq refuse; non-finite coversThroughSeq refuse (F43–F45).
  * External effects: NONE. Never invents live VERIFIED.
  */
 
@@ -432,6 +432,38 @@ export function proofSseGapFullStateResync(nowIso: string): SoakProofRecord {
   } else {
     passed = false;
     details.push(`F44 +Infinity coversThroughSeq unexpectedly ${JSON.stringify(infCover)}`);
+  }
+
+  // 2p. F45 — -Infinity coversThroughSeq → SNAPSHOT_INSUFFICIENT_COVERAGE; gap floor unchanged.
+  const negInfCover = applySseFullStateResync({
+    cursor: f38Gap.cursor,
+    snapshot: {
+      revision: 9,
+      coversThroughSeq: Number.NEGATIVE_INFINITY,
+      entityCount: 3,
+      stateDigest: "digest-snap-neg-inf-cover",
+    },
+  });
+  if (
+    negInfCover.code === "SNAPSHOT_INSUFFICIENT_COVERAGE" &&
+    negInfCover.allowedIncremental === false &&
+    negInfCover.fullStateResyncRequired === true &&
+    negInfCover.cursor.lastAppliedSeq === 8 &&
+    negInfCover.cursor.minResyncThroughSeq === 12 &&
+    negInfCover.cursor.stateDigest === "digest-seq-8" &&
+    negInfCover.liveProviderWiring === "NOT_WIRED" &&
+    negInfCover.externalEffects === "NONE" &&
+    negInfCover.chatgptAdsAccess === "ACCESS_BLOCKED" &&
+    negInfCover.liveProviderSuccessClaimed === false
+  ) {
+    details.push(
+      "F45 coversThroughSeq=-Infinity with minResync=12 → SNAPSHOT_INSUFFICIENT_COVERAGE; floor unchanged; stateDigest retained",
+    );
+  } else {
+    passed = false;
+    details.push(
+      `F45 -Infinity coversThroughSeq unexpectedly ${JSON.stringify(negInfCover)}`,
+    );
   }
 
   // 3. Snapshot below gap coverage must not clear the requirement.
