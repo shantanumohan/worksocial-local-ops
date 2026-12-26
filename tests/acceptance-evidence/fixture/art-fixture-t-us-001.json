@@ -8,8 +8,8 @@
     "trusted_workspace_readiness_blockers_next_actions"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-us-001.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-us-001-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-us-001-92d8c0064fdc"
 }

@@ -8,8 +8,8 @@
     "thank_you_without_crm_fails_delivery"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-us-040.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-us-040-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-us-040-92d8c0064fdc"
 }

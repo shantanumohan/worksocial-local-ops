@@ -8,8 +8,8 @@
     "optimization_breaks_cta_journey_fails"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-x043.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-x043-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-x043-92d8c0064fdc"
 }
