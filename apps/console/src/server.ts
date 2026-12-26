@@ -21,6 +21,7 @@ import {
 import {
   activationPage,
   connectionsPage,
+  consortiumPage,
   evidencePage,
   missionsPage,
   reviewDeskPage,
@@ -72,6 +73,12 @@ export function startConsoleServer(options: ConsoleServerOptions): Server {
     if (url.pathname === "/sites") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(sitesPage(options.apiOrigin));
+      return;
+    }
+
+    if (url.pathname === "/consortium") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(consortiumPage(options.apiOrigin));
       return;
     }
 

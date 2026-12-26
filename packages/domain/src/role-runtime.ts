@@ -33,6 +33,7 @@ export type RoleRunStatusValue =
 export const RoleExecutionMode = {
   /** Live Claude Code CLI when executable is present and pinned. */
   LIVE_CLI: "live_cli",
+  LIVE_API: "live_api",
   /** Deterministic offline fixture path when CLI is absent or forced. */
   FIXTURE: "fixture",
 } as const;
@@ -538,6 +539,7 @@ export type RoleStructuredOutput = {
   status: "ok" | "error" | "needs_review";
   summary: string;
   artifactIds: string[];
+  deliverables?: Array<{ artifactId: string; kind: string; title: string; content: string }>;
   proposedEffects: EffectProposal[];
   taskRequests: TypedTaskRequest[];
   /** Never treat model self-confidence as authorization. */
@@ -1139,6 +1141,15 @@ export function validateRoleStructuredOutput(
   if (typeof v.roleId !== "string" || !isAgentRoleId(v.roleId)) {
     return { ok: false, code: "INVALID_ROLE", reason: "roleId must be A01–A30" };
   }
+  const serialized = JSON.stringify(v);
+  let outputBytes = 0;
+  for (const char of serialized) {
+    const point = char.codePointAt(0)!;
+    outputBytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+  }
+  if (outputBytes > getAgentRoleContract(v.roleId).resourceLimits.maxOutputBytes) {
+    return { ok: false, code: "OUTPUT_TOO_LARGE", reason: "Structured output exceeded role byte limit" };
+  }
   if (options?.expectedRoleId !== undefined && v.roleId !== options.expectedRoleId) {
     return {
       ok: false,
@@ -1161,6 +1172,30 @@ export function validateRoleStructuredOutput(
   }
   if (typeof v.summary !== "string") {
     return { ok: false, code: "INVALID_SUMMARY", reason: "summary must be a string" };
+  }
+  const deliverables: NonNullable<RoleStructuredOutput["deliverables"]> = [];
+  if (v.deliverables !== undefined) {
+    if (!Array.isArray(v.deliverables)) {
+      return { ok: false, code: "INVALID_DELIVERABLES", reason: "deliverables must be an array" };
+    }
+    const ids = new Set<string>();
+    for (const raw of v.deliverables) {
+      if (!raw || typeof raw !== "object") {
+        return { ok: false, code: "INVALID_DELIVERABLES", reason: "deliverable must be an object" };
+      }
+      const d = raw as Record<string, unknown>;
+      if (
+        typeof d.artifactId !== "string" || !d.artifactId.trim() ||
+        typeof d.kind !== "string" || !d.kind.trim() ||
+        typeof d.title !== "string" || !d.title.trim() ||
+        typeof d.content !== "string" || !d.content.trim() ||
+        ids.has(d.artifactId)
+      ) {
+        return { ok: false, code: "INVALID_DELIVERABLES", reason: "deliverable requires unique artifactId and nonempty kind, title, content" };
+      }
+      ids.add(d.artifactId);
+      deliverables.push({ artifactId: d.artifactId, kind: d.kind, title: d.title, content: d.content });
+    }
   }
   const artifactIds = Array.isArray(v.artifactIds)
     ? v.artifactIds.filter((x): x is string => typeof x === "string")
@@ -1213,6 +1248,7 @@ export function validateRoleStructuredOutput(
       status: v.status,
       summary: v.summary,
       artifactIds,
+      deliverables,
       proposedEffects,
       taskRequests,
       modelConfidence,

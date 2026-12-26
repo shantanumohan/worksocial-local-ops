@@ -1,3 +1,10 @@
+export {
+  createConsortiumMissionEngine, ConsortiumMissionError, consortiumOwnerReviewReady, consortiumOwnerReviewJobIds,
+  type ConsortiumMissionEngine, type ConsortiumMission, type ConsortiumStep,
+  type ConsortiumStatus, type ConsortiumAttempt, type ConsortiumStepContext,
+  type ConsortiumHookResult, type CreateConsortiumMission,
+  type ConsortiumOwnerAcknowledgement,
+} from "./consortium-missions.js";
 /** @worksocial/workflow-worker — mission enqueue + durable local workflows + Temporal wiring. */
 
 export {
@@ -58,3 +65,8 @@ export type {
 } from "./temporal/types.js";
 
 export const packageName = "@worksocial/workflow-worker" as const;
+export {
+  dispatchRoleTasks,
+  type RoleDispatchResult,
+  type DispatchedRoleRun,
+} from "./role-dispatch.js";

@@ -1,4 +1,5 @@
 /** M4 owner staging console surfaces — safe text rendering, no desired→observed verify cheat. */
+import { MISSION_CSS, MISSION_MARKUP, MISSION_SCRIPT } from "./mission-console.js";
 
 const SHARED_CSS = `
 :root { --ink:#1b2a22; --panel:#fff; --accent:#2f6b4f; --warn:#8a5a00; --stop:#8b1e1e; --ok:#1f6b45; }
@@ -32,6 +33,7 @@ function ownerNav(): string {
     <a href="/connections">Connections</a>
     <a href="/sites">Sites</a>
     <a href="/missions">Missions</a>
+    <a href="/consortium">Agent missions</a>
     <a href="/review">Review desk</a>
     <a href="/evidence">Evidence</a>
     ·
@@ -368,6 +370,18 @@ ${apiBootScript(apiOrigin)}
   document.getElementById('btn-refresh').onclick = () => refresh();
   refresh();
 </script>
+</body></html>`;
+}
+
+export function consortiumPage(apiOrigin: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WorkSocial — Agent missions</title><style>${SHARED_CSS}${MISSION_CSS}</style></head>
+<body>
+<header><h1>WorkSocial</h1>${ownerNav()}</header>
+<main>${MISSION_MARKUP}</main>
+<script>${apiBootScript(apiOrigin)}${MISSION_SCRIPT}</script>
 </body></html>`;
 }
 

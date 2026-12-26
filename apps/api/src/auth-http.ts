@@ -40,6 +40,7 @@ import {
   SupportLabel,
   SeoChangeKind,
   ArticleStatus,
+  createBudgetAccount,
   VariantStatus,
   type BookingOwnership,
   type CollectionMethodValue,
@@ -61,6 +62,8 @@ import {
   createDemoRepairGrant,
   createDurableExecutionService,
   createFileAuthorityStore,
+  createFileArtifactStore,
+  createFileConsortiumJournal,
   createFileContentStore,
   createFileDurableStores,
   createFileInboxStore,
@@ -120,6 +123,12 @@ import {
 } from "@worksocial/claude-runner";
 import {
   createMissionEnqueueService,
+  createConsortiumMissionEngine,
+  ConsortiumMissionError,
+  consortiumOwnerReviewJobIds,
+  type ConsortiumMissionEngine,
+  type ConsortiumMission,
+  type CreateConsortiumMission,
   createTemporalMissionClient,
   probeTemporalConnection,
   runtimeTemporalLabel,
@@ -180,6 +189,8 @@ import { handleSoakRequest } from "./soak-http.js";
 import { handleRecoveryRequest } from "./recovery-http.js";
 import { handlePaidMediaRequest } from "./paid-media-http.js";
 import { handleCredentialRotationRequest } from "./credential-rotation-http.js";
+import { createConsortiumWorkflowBridge } from "./consortium-workflows.js";
+import { consortiumArtifactView, consortiumMissionView } from "./consortium-view.js";
 import {
   createEvaluationWorker,
   type EvaluationService,
@@ -313,6 +324,8 @@ export type ApiRuntime = {
   credentialRotationPool: PgPool | null;
   credentialRotation: CredentialRotationService;
   runner: ClaudeRunner;
+  consortiumRunner: ClaudeRunner;
+  consortium: ConsortiumMissionEngine;
   missions: MissionEnqueueService;
   /** Bound when TEMPORAL_ADDRESS frontend is reachable; closed on API shutdown. */
   temporalClient: TemporalMissionClient | null;
@@ -572,9 +585,10 @@ export function createApiRuntime(options: {
     ownerPassword !== undefined ? { password: ownerPassword } : {},
   );
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
+  // Legacy role routes never spend: only consortiumRunner below is journaled and budget-capped.
   const runner = createClaudeRunner({
     workspaceRoot,
-    forceFixture: process.env.WORKSOCIAL_CLAUDE_FIXTURE !== "0",
+    forceFixture: true,
   });
   const temporalClient = options.temporalClient ?? null;
   const temporalStatus = options.temporalStatus ?? "NOT_WIRED";
@@ -582,6 +596,49 @@ export function createApiRuntime(options: {
     runner,
     temporalStatus,
     temporalClient,
+  });
+  const consortiumRunner = createClaudeRunner({
+    workspaceRoot,
+    forceFixture: false,
+    concurrency: 1,
+    budgetAccount: createBudgetAccount({ dayKey: new Date().toISOString().slice(0, 10), currency: "USD", limitMinor: 1000 }),
+  });
+  const consortium = createConsortiumMissionEngine({
+    journal: createFileConsortiumJournal<ConsortiumMission>(options.stateDir),
+    artifacts: createFileArtifactStore(options.stateDir),
+    runner: consortiumRunner,
+    collectEvidence(input) {
+      if (!["A01", "A13", "A26", "A27", "A28"].includes(input.roleId)) return [];
+      const bridge = createConsortiumWorkflowBridge({
+        content, inbox, knowledge, contentStore, inboxStore, artifacts: createFileArtifactStore(options.stateDir),
+        runner: consortiumRunner, capabilityGrantId: "local-evidence-read", sourceRevision: "owner-mission-v1",
+      });
+      return bridge.collectEvidence(input);
+    },
+    async onStepCompleted(context) {
+      const roleId = context.envelope.roleId;
+      if (!["A13", "A26", "A27", "A28"].includes(roleId) || !isAgentRoleId(roleId)) return {};
+      const bridge = createConsortiumWorkflowBridge({
+        content, inbox, knowledge, contentStore, inboxStore, artifacts: createFileArtifactStore(options.stateDir),
+        runner: context.runner, capabilityGrantId: context.envelope.capabilityGrantId,
+        sourceRevision: context.envelope.sourceRevision, forceFixture: context.mode === "fixture", requireLive: context.mode === "live",
+      });
+      const scope = { roleId, siteId: context.envelope.siteId, assetId: context.envelope.assetId };
+      const review = await bridge.reviewRun({ ...scope, run: context.result, artifacts: context.inputArtifacts });
+      if (context.isCancelled()) throw new ConsortiumMissionError("MISSION_CANCELLED", 409, "Mission cancelled; local record creation stopped");
+      if (!review.ok) return {
+        status: review.code === "REVIEW_DECISION_MISSING" ? "awaiting_review" : "blocked",
+        code: review.code ?? "REVIEW_REQUIRED", reason: review.reason ?? "Independent review is required",
+        artifactRefs: review.artifactRefs,
+      };
+      const applied = bridge.applyReviewedDeliverable({ ...scope, run: context.result, review });
+      return {
+        status: applied.ok ? "awaiting_review" : "blocked",
+        code: applied.code ?? (applied.ok ? "OWNER_REVIEW_REQUIRED" : "WORKFLOW_BLOCKED"),
+        reason: applied.ok ? "Reviewed local deliverables were saved. Owner review is required; nothing was sent or published." : applied.reason ?? "Local workflow blocked",
+        records: applied.records, artifactRefs: [...review.artifactRefs, ...applied.artifactRefs],
+      };
+    },
   });
   return {
     store,
@@ -622,6 +679,8 @@ export function createApiRuntime(options: {
     credentialRotationPool: openedCredentialRotation.pool,
     credentialRotation,
     runner,
+    consortiumRunner,
+    consortium,
     missions,
     temporalClient,
     gateway,
@@ -814,6 +873,131 @@ export async function handleApiRequest(
   if (method === "OPTIONS") {
     res.writeHead(204, cors);
     res.end();
+    return;
+  }
+
+  if (url.pathname === "/consortium/missions" || url.pathname.startsWith("/consortium/missions/")) {
+    const auth = requireSession(runtime, req, {
+      requireCsrf: method !== "GET",
+      csrfHeader: typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"] : undefined,
+    });
+    if (!auth.ok) {
+      json(res, 401, { error: auth.code, reason: auth.reason }, cors);
+      return;
+    }
+    if (method !== "GET" && !roleMayPerform(auth.session.role, "manage_standing_policies")) {
+      json(res, 403, { error: "FORBIDDEN" }, cors);
+      return;
+    }
+    const match = /^\/consortium\/missions\/([a-f0-9-]{36})(?:\/(resume|cancel|acknowledge))?$/.exec(url.pathname);
+    try {
+      if (method === "GET" && url.pathname === "/consortium/missions") {
+        const capable = runtime.consortiumRunner as ClaudeRunner & {
+          getExecutionStatus?: () => Promise<{ transport: string; configured: boolean; reason: string }>;
+        };
+        const execution = capable.getExecutionStatus ? await capable.getExecutionStatus() : {
+          transport: "fixture", configured: false, reason: "Live model execution is not configured",
+        };
+        json(res, 200, { missions: runtime.consortium.list().map(consortiumMissionView), runtime: {
+          liveAvailable: execution.configured && execution.transport !== "fixture",
+          reason: `${execution.reason}; configured does not mean provider access verified`,
+          transport: execution.transport,
+          budget: runtime.consortium.budget(),
+        } }, cors);
+        return;
+      }
+      if (method === "POST" && url.pathname === "/consortium/missions") {
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        for await (const chunk of req) {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+          chunks.push(buffer);
+          bytes += buffer.length;
+          if (bytes > 280000) {
+            json(res, 413, { error: "BODY_TOO_LARGE" }, cors);
+            return;
+          }
+        }
+        const raw = Buffer.concat(chunks).toString("utf8");
+        let body: CreateConsortiumMission;
+        try { body = JSON.parse(raw) as CreateConsortiumMission; }
+        catch { json(res, 400, { error: "INVALID_JSON" }, cors); return; }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          json(res, 400, { error: "INVALID_MISSION" }, cors); return;
+        }
+        const existing = runtime.consortium.list().some((mission) => mission.idempotencyKey === body.idempotencyKey);
+        let liveConfigured = true;
+        if (body.mode === "live") {
+          const execution = await runtime.consortiumRunner.getExecutionStatus();
+          liveConfigured = execution.configured && execution.transport !== "fixture";
+          if (!liveConfigured && !existing) {
+            json(res, 503, { error: "LIVE_NOT_CONFIGURED", reason: execution.reason }, cors);
+            return;
+          }
+        }
+        const mission = runtime.consortium.create(body);
+        json(res, 202, { mission: consortiumMissionView(mission) }, cors);
+        if (liveConfigured) runtime.consortium.start(mission.missionId);
+        return;
+      }
+      const artifactMatch = /^\/consortium\/missions\/([a-f0-9-]{36})\/artifacts\/([^/]{1,250})$/.exec(url.pathname);
+      if (method === "GET" && artifactMatch) {
+        const mission = runtime.consortium.get(artifactMatch[1]!);
+        const artifact = mission ? consortiumArtifactView(mission, artifactMatch[2]!, url.searchParams.get("revision") ?? undefined) : undefined;
+        if (!artifact) { json(res, 404, { error: "MISSION_ARTIFACT_NOT_FOUND" }, cors); return; }
+        if (artifact.byteLength > 1000000) { json(res, 413, { error: "ARTIFACT_TOO_LARGE" }, cors); return; }
+        json(res, 200, { artifact }, cors);
+        return;
+      }
+      if (match && method === "GET" && !match[2]) {
+        const mission = runtime.consortium.get(match[1]!);
+        json(res, mission ? 200 : 404, mission ? { mission: consortiumMissionView(mission) } : { error: "MISSION_NOT_FOUND" }, cors);
+        return;
+      }
+      if (match && method === "POST" && match[2]) {
+        const current = runtime.consortium.get(match[1]!);
+        let jobIds: unknown;
+        if (match[2] === "acknowledge") {
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          for await (const chunk of req) {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+            chunks.push(buffer);
+            bytes += buffer.length;
+            if (bytes > 16000) { json(res, 413, { error: "BODY_TOO_LARGE" }, cors); return; }
+          }
+          let parsed: unknown;
+          try { parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+          catch { json(res, 400, { error: "INVALID_JSON" }, cors); return; }
+          jobIds = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as { jobIds?: unknown }).jobIds : undefined;
+        }
+        const reviewedJobIds = current ? consortiumOwnerReviewJobIds(current) : [];
+        const acknowledgeWouldProceed = Array.isArray(jobIds) && jobIds.length === reviewedJobIds.length &&
+          reviewedJobIds.every((jobId) => jobIds.includes(jobId));
+        const acknowledgeMayRunCalls = match[2] === "acknowledge" && acknowledgeWouldProceed && current?.steps.some((step) =>
+          step.status === "queued" || (step.status === "awaiting_review" && (step.result?.output?.taskRequests.length ?? 0) > 0));
+        if (current?.mode === "live" && ((match[2] === "resume" && ["interrupted", "failed", "queued"].includes(current.status)) || acknowledgeMayRunCalls)) {
+          const execution = await runtime.consortiumRunner.getExecutionStatus();
+          if (!execution.configured || execution.transport === "fixture") {
+            json(res, 503, { error: "LIVE_NOT_CONFIGURED", reason: execution.reason }, cors); return;
+          }
+        }
+        const mission = match[2] === "resume" ? runtime.consortium.resume(match[1]!)
+          : match[2] === "acknowledge" ? runtime.consortium.acknowledge(match[1]!, {
+            userId: auth.session.userId, username: auth.session.username, role: auth.session.role,
+          }, jobIds as string[]) : runtime.consortium.cancel(match[1]!);
+        json(res, 200, { mission: consortiumMissionView(mission) }, cors);
+        if (["resume", "acknowledge"].includes(match[2]!) && mission.status === "queued") runtime.consortium.start(mission.missionId);
+        return;
+      }
+      json(res, 404, { error: "MISSION_ROUTE_NOT_FOUND" }, cors);
+    } catch (error) {
+      if (error instanceof ConsortiumMissionError) {
+        json(res, error.statusCode, { error: error.code, reason: error.message }, cors);
+      } else {
+        json(res, 500, { error: "MISSION_PERSISTENCE_ERROR", reason: "Mission could not be safely persisted" }, cors);
+      }
+    }
     return;
   }
 
@@ -1954,47 +2138,18 @@ export async function handleApiRequest(
         idempotencyKey: `api/${body.roleId}/${uuid}`,
         expectedOutcome: "typed-result",
       },
+      ...(body.attemptSelfApproval === undefined
+        ? {} : { attemptSelfApproval: body.attemptSelfApproval }),
+      ...(body.attemptUnauthorizedEffect === undefined
+        ? {} : { attemptUnauthorizedEffect: body.attemptUnauthorizedEffect }),
+      ...(body.attemptUncontrolledRecursion === undefined
+        ? {} : { attemptUncontrolledRecursion: body.attemptUncontrolledRecursion }),
     });
-    // Optional denial probes (contract/demo only) — re-run through runner when requested.
-    let run = mission.run;
-    if (
-      run &&
-      (body.attemptSelfApproval ||
-        body.attemptUnauthorizedEffect ||
-        body.attemptUncontrolledRecursion)
-    ) {
-      const probeEnvelope = {
-        jobId: uuid,
-        roleId: body.roleId,
-        workflowId: `api-${jobId}`,
-        siteId: "worksocial",
-        assetId: body.assetId ?? `asset-${body.roleId}`,
-        trigger: body.trigger ?? "api_manual_run",
-        policyVersion: "r1-04",
-        inputArtifactIds: [] as string[],
-        capabilityGrantId: "api-fixture-grant",
-        sourceRevision: "api",
-        maxAttempts: 1,
-        deadlineSeconds: 120,
-        idempotencyKey: `api/${body.roleId}/${uuid}-probe`,
-        expectedOutcome: "typed-result",
-      };
-      run = await runtime.runner.enqueue({
-        envelope: probeEnvelope,
-        ...(body.attemptSelfApproval !== undefined
-          ? { attemptSelfApproval: body.attemptSelfApproval }
-          : {}),
-        ...(body.attemptUnauthorizedEffect !== undefined
-          ? { attemptUnauthorizedEffect: body.attemptUnauthorizedEffect }
-          : {}),
-        ...(body.attemptUncontrolledRecursion !== undefined
-          ? {
-              attemptUncontrolledRecursion: body.attemptUncontrolledRecursion,
-            }
-          : {}),
-      });
-    }
-    if (run) {
+    const run = mission.run;
+    const missionRuns = mission.delegation
+      ? mission.delegation.runs.map((entry) => entry.run)
+      : run ? [run] : [];
+    for (const run of missionRuns) {
       runtime.roleRuntimeStore.recordRun(
         {
           runId: run.runId,
@@ -2039,6 +2194,23 @@ export async function handleApiRequest(
               deniedDelegations: run.deniedDelegations,
               outcomeLabel: run.outcome.label,
               permissionBypassUsed: run.permissionBypassUsed,
+            }
+          : null,
+        delegation: mission.delegation
+          ? {
+              execution: mission.delegation.execution,
+              restartSafe: mission.delegation.restartSafe,
+              status: mission.delegation.status,
+              blocked: mission.delegation.blocked,
+              runs: mission.delegation.runs.map(({ envelope, parentJobId, depth, run }) => ({
+                jobId: envelope.jobId,
+                parentJobId,
+                roleId: run.roleId,
+                depth,
+                objective: envelope.expectedOutcome,
+                status: run.status,
+                executionMode: run.executionMode,
+              })),
             }
           : null,
       },

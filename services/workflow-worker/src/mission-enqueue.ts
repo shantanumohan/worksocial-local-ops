@@ -8,6 +8,7 @@ import type { JobEnvelope } from "@worksocial/contracts";
 import { JobEnvelopeSchema } from "@worksocial/contracts";
 import type { ClaudeRunner, RoleJobResult } from "@worksocial/claude-runner";
 import type { TemporalMissionClient } from "./temporal/client.js";
+import { dispatchRoleTasks, type RoleDispatchResult } from "./role-dispatch.js";
 
 export type TemporalWiringStatus =
   | "NOT_WIRED"
@@ -18,6 +19,9 @@ export type TemporalWiringStatus =
 export type MissionEnqueueRequest = {
   envelope: JobEnvelope;
   priority?: number;
+  attemptSelfApproval?: boolean;
+  attemptUnauthorizedEffect?: boolean;
+  attemptUncontrolledRecursion?: boolean;
 };
 
 export type MissionEnqueueResult = {
@@ -27,6 +31,7 @@ export type MissionEnqueueResult = {
   workflowId: string;
   run: RoleJobResult | null;
   temporalRunId?: string | null;
+  delegation?: RoleDispatchResult;
 };
 
 export type MissionEnqueueService = {
@@ -66,6 +71,25 @@ export function createMissionEnqueueService(options: {
         request.priority !== undefined
           ? { envelope: parsed.data, priority: request.priority }
           : { envelope: parsed.data };
+
+      const runLocal = async () => {
+        const run = await options.runner.enqueue({
+          ...enqueueArgs,
+          ...(request.attemptSelfApproval === undefined
+            ? {} : { attemptSelfApproval: request.attemptSelfApproval }),
+          ...(request.attemptUnauthorizedEffect === undefined
+            ? {} : { attemptUnauthorizedEffect: request.attemptUnauthorizedEffect }),
+          ...(request.attemptUncontrolledRecursion === undefined
+            ? {} : { attemptUncontrolledRecursion: request.attemptUncontrolledRecursion }),
+        });
+        const delegation = await dispatchRoleTasks({
+          runner: options.runner,
+          envelope: parsed.data,
+          run,
+          ...(request.priority === undefined ? {} : { priority: request.priority }),
+        });
+        return { run, delegation };
+      };
 
       if (temporalStatus === "TEMPORAL") {
         if (!temporalClient) {
@@ -119,7 +143,7 @@ export function createMissionEnqueueService(options: {
       }
 
       if (temporalStatus === "NOT_WIRED") {
-        const run = await options.runner.enqueue(enqueueArgs);
+        const { run, delegation } = await runLocal();
         return {
           accepted: true,
           temporalStatus: "NOT_WIRED",
@@ -127,12 +151,13 @@ export function createMissionEnqueueService(options: {
             "Temporal runtime not bound on this host. Mission executed in-process via claude-runner; durable Temporal workflow ID is advisory only.",
           workflowId: parsed.data.workflowId,
           run,
+          delegation,
           temporalRunId: null,
         };
       }
 
       if (temporalStatus === "LOCAL_DURABLE") {
-        const run = await options.runner.enqueue(enqueueArgs);
+        const { run, delegation } = await runLocal();
         return {
           accepted: true,
           temporalStatus: "LOCAL_DURABLE",
@@ -140,11 +165,12 @@ export function createMissionEnqueueService(options: {
             "LOCAL_DURABLE: Postgres-backed mission durability (enqueue/leases/effect boundaries). Temporal cluster remains NOT_WIRED.",
           workflowId: parsed.data.workflowId,
           run,
+          delegation,
           temporalRunId: null,
         };
       }
 
-      const run = await options.runner.enqueue(enqueueArgs);
+      const { run, delegation } = await runLocal();
       return {
         accepted: true,
         temporalStatus: "FIXTURE",
@@ -152,6 +178,7 @@ export function createMissionEnqueueService(options: {
           "Fixture Temporal wiring: local runner only; not a production Temporal cluster.",
         workflowId: parsed.data.workflowId,
         run,
+        delegation,
         temporalRunId: null,
       };
     },
