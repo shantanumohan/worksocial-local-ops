@@ -8,8 +8,8 @@
     "handle_after_hours_messages_and_takeover"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-f22.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-f22-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-f22-92d8c0064fdc"
 }

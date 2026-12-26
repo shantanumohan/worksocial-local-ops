@@ -8,8 +8,8 @@
     "actual_cost_exceeds_estimate_overrun_visible"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-x028.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-x028-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-x028-92d8c0064fdc"
 }

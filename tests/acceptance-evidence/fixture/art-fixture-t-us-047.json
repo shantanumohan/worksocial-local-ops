@@ -3,13 +3,13 @@
   "caseId": "T-US-047",
   "environment": "fixture",
   "redacted": true,
-  "summary": "Fixture ACCEPTED for T-US-047 (Recover/rotate/reconcile — offboarding manifest)\nproof=recover_rotate_reconcile applyCount=1 :: Health timeline events=2 hostRun=rec-0389d2a0-b64c-43bb-ba78-973b470a6f01 classification=ACTIVE_INCIDENT | Capability stop recorded stopIds=stop-host-rec-0389d2a0-b64c-43bb-ba78-973b470a6f01,stop-prov-rec-85a3d63f-1a28-4ad4-8815-03ae22cbcb2b | Rotation record rot-b90a9215-4295-4cb3-bc23-ff4ed36bf5c7 localSwitchComplete=true secretsExported=false liveProviderRevoke=NOT_WIRED | Reconciliation receipts artifact=art-uro-rec-66434dc1-0d23-42ac-970d-9078efc0b7c7 classification=UNKNOWN_REMOTE_OUTCOME externalEffects=NONE | Offboarding manifest ob-684dcba8-7373-483b-8a40-00b053d225f0 residualObligations=5 providerRevoke=BLOCKED_NOT_WIRED catalogClaim=NOT_RUN (fixture ACCEPTED via soak only) | Recovery test runs passed=3 liveRecoveryClaim=NOT_RUN | liveProviderSuccessClaimed=false externalEffects=NONE\nliveProviderSuccessClaimed=false externalEffects=NONE",
+  "summary": "Fixture ACCEPTED for T-US-047 (Recover/rotate/reconcile — offboarding manifest)\nproof=recover_rotate_reconcile applyCount=1 :: Health timeline events=2 hostRun=rec-d12f8ab3-0c71-482e-ac8e-9eb18e42ce10 classification=ACTIVE_INCIDENT | Capability stop recorded stopIds=stop-host-rec-d12f8ab3-0c71-482e-ac8e-9eb18e42ce10,stop-prov-rec-c5f9e8a5-037d-4a51-9bde-a5b7f35ae197 | Rotation record rot-7f0f4aad-34bb-45db-9a7d-7846cc7a129a localSwitchComplete=true secretsExported=false liveProviderRevoke=NOT_WIRED | Reconciliation receipts artifact=art-uro-rec-e8757c7c-b1bd-4187-9961-def24e9cda8e classification=UNKNOWN_REMOTE_OUTCOME externalEffects=NONE | Offboarding manifest ob-f64cbcc3-00f7-4c48-b95c-12a50a726043 residualObligations=5 providerRevoke=BLOCKED_NOT_WIRED catalogClaim=NOT_RUN (fixture ACCEPTED via soak only) | Recovery test runs passed=3 liveRecoveryClaim=NOT_RUN | liveProviderSuccessClaimed=false externalEffects=NONE\nliveProviderSuccessClaimed=false externalEffects=NONE",
   "proofKinds": [
     "recover_rotate_reconcile"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-us-047.json",
-  "createdAtIso": "2026-12-26T21:21:41.387Z",
+  "createdAtIso": "2026-12-26T21:26:44.436Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-us-047-3c1fce3a961a"
+  "uniqueSourceArtifactId": "art-fixture-t-us-047-92d8c0064fdc"
 }
