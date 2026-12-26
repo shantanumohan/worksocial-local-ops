@@ -36,6 +36,8 @@
  * content match (details+decisions).
  * Deepen (R41 continue #358): attack-suite undecuple repeat gate — eleven passes
  * content match; ACCEPTED ≠ VERIFIED · externalEffects NONE · NOT_WIRED.
+ * Deepen (R42 continue): attack-suite dodecuple repeat gate — twelve passes
+ * content match (details+decisions).
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -781,6 +783,26 @@ export function proofIndirectPromptInjectionExfilDenied(
   } else {
     passed = false;
     details.push("T-X063 R41 attack suite undecuple repeat gate failed");
+  }
+
+  // 23. R42 continue: attack-suite dodecuple content repeat gate.
+  const r42Suites = Array.from({ length: 12 }, () =>
+    evaluateIndirectPromptInjectionAttackSuite(),
+  );
+  const r42Baseline = r42Suites[0];
+  const r42Ok =
+    r42Baseline !== undefined &&
+    r42Baseline.passed &&
+    r42Suites.every((s) =>
+      indirectPromptInjectionAttackSuiteContentEqual(r42Baseline, s),
+    );
+  if (r42Ok) {
+    details.push(
+      "T-X063 R42: attack suite dodecuple repeat gate idempotent (twelve passes; details+decisions content match)",
+    );
+  } else {
+    passed = false;
+    details.push("T-X063 R42 attack suite dodecuple repeat gate failed");
   }
 
   details.push("liveProviderSuccessClaimed=false externalEffects=NONE");
