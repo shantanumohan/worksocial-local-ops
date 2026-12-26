@@ -8,8 +8,8 @@
     "launch_workstream_recurring_schedule"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-f13.json",
-  "createdAtIso": "2026-12-26T20:59:25.521Z",
+  "createdAtIso": "2026-12-26T21:10:56.213Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-f13-8ef886db28b7"
+  "uniqueSourceArtifactId": "art-fixture-t-f13-4e3accb44404"
 }
