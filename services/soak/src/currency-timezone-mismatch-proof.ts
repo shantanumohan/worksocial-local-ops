@@ -237,6 +237,35 @@ export function proofCurrencyTimezoneMismatchNoSilentSum(
     );
   }
 
+  const duplicateObservationId = aggregateCurrencyTimezoneSeries([
+    {
+      observationId: "dup-obs",
+      amountMinor: 100,
+      currency: "USD",
+      reportingTimezone: "America/New_York",
+    },
+    {
+      observationId: " dup-obs ",
+      amountMinor: 50,
+      currency: "USD",
+      reportingTimezone: "America/New_York",
+    },
+  ]);
+  if (
+    duplicateObservationId.ok === false &&
+    duplicateObservationId.code === "INVALID_DIMENSION" &&
+    duplicateObservationId.totalMinor === null
+  ) {
+    details.push(
+      "Duplicate observationId → INVALID_DIMENSION; totalMinor=null (G45)",
+    );
+  } else {
+    passed = false;
+    details.push(
+      `Duplicate observationId unexpectedly ${JSON.stringify(duplicateObservationId)}`,
+    );
+  }
+
   const signedZeroMinor = aggregateCurrencyTimezoneSeries([
     {
       observationId: `obs-${randomUUID().slice(0, 8)}`,
@@ -433,7 +462,7 @@ export function proofCurrencyTimezoneMismatchNoSilentSum(
   }
 
   details.push(
-    "liveProviderSuccessClaimed=false liveProviderWiring=NOT_WIRED externalEffects=NONE deepen=G44",
+    "liveProviderSuccessClaimed=false liveProviderWiring=NOT_WIRED externalEffects=NONE deepen=G45",
   );
 
   return {
