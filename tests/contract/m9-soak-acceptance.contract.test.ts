@@ -1535,6 +1535,79 @@ describe("contract: M9 soak / acceptance evidence", () => {
     // Pool ≤ T-X073 — no invented fixture past offboard residual
     expect(SOAK_FIXTURE_CASE_IDS).toContain("T-X073");
     expect(SOAK_FIXTURE_CASE_IDS).not.toContain("T-X074");
+    // Q37/S59 tip-moved-353 @ 73907b55 — not T-X060 currency/timezone drift (#336)
+    expect(art.proofKinds).not.toContain(
+      "currency_timezone_mismatch_no_silent_sum",
+    );
+    expect(art.summary).not.toMatch(
+      /currency_timezone_mismatch_no_silent_sum/,
+    );
+    // Q37/S62 — not T-X061 keyboard-focus drift (#337)
+    expect(art.proofKinds).not.toContain("keyboard_focus_restore_after_dialog");
+    expect(art.summary).not.toMatch(/keyboard_focus_restore_after_dialog/);
+    // Q37/S63 — not T-X062 SSE-gap drift (#338)
+    expect(art.proofKinds).not.toContain("sse_gap_full_state_resync");
+    expect(art.summary).not.toMatch(/sse_gap_full_state_resync/);
+    // Q37/S64 — not T-X063 injection-exfil drift (#339)
+    expect(art.proofKinds).not.toContain(
+      "indirect_prompt_injection_exfil_denied",
+    );
+    expect(art.summary).not.toMatch(/indirect_prompt_injection_exfil_denied/);
+    // Q37/S65 — not T-X064 SSRF drift (#340)
+    expect(art.proofKinds).not.toContain(
+      "ssrf_redirect_dns_rebind_blocked_every_hop",
+    );
+    expect(art.summary).not.toMatch(/ssrf_redirect_dns_rebind/);
+    // Q37/S66 — not T-X065 browser-auth drift (#341)
+    expect(art.proofKinds).not.toContain(
+      "worker_browser_auth_state_os_denied",
+    );
+    expect(art.summary).not.toMatch(/worker_browser_auth_state_os_denied/);
+    // Q37/S67 — not T-X066 backup-omit drift (#342)
+    expect(art.proofKinds).not.toContain("backup_omit_receipt");
+    expect(art.summary).not.toMatch(/backup_omit_receipt/);
+    // Q37/S68 — not T-X067 workflow-upgrade drift (#343)
+    expect(art.proofKinds).not.toContain(
+      "incompatible_workflow_upgrade_blocked_or_retained",
+    );
+    expect(art.summary).not.toMatch(
+      /incompatible_workflow_upgrade_blocked_or_retained/,
+    );
+    // Q37/S69 — not T-X068 grouped-outage drift (#344)
+    expect(art.proofKinds).not.toContain("thirty_alerts_one_outage_grouped");
+    expect(art.summary).not.toMatch(/thirty_alerts_one_outage_grouped/);
+    // Q37/S70 — not T-X069 imported-doc drift (#345)
+    expect(art.proofKinds).not.toContain("imported_doc_quarantined_as_data");
+    expect(art.summary).not.toMatch(/imported_doc_quarantined_as_data/);
+    // Q37/S71 — not T-X070 validated-payload drift (#346)
+    expect(art.proofKinds).not.toContain(
+      "validated_payload_not_collected_separate_states",
+    );
+    expect(art.summary).not.toMatch(
+      /validated_payload_not_collected_separate_states/,
+    );
+    // Q37/S72 — not T-X071 host-offline drift (#347)
+    expect(art.proofKinds).not.toContain(
+      "host_offline_public_discovery_unavailable",
+    );
+    expect(art.summary).not.toMatch(/host_offline_public_discovery/);
+    // Q37/S73 — not T-X072 eval-redaction drift (#348)
+    expect(art.proofKinds).not.toContain("customer_data_eval_redaction_blocks");
+    expect(art.summary).not.toMatch(/customer_data_eval_redaction/);
+    // Q37/S74 — not T-X073 offboard residual drift (#350)
+    expect(art.proofKinds).not.toContain("offboard_active_token_residual");
+    expect(art.summary).not.toMatch(/offboard_active_token_residual/);
+    // Q37/S75 — not T-X057 repair-weaken drift (#352)
+    expect(art.proofKinds).not.toContain("repair_weaken_test_rejected");
+    expect(art.summary).not.toMatch(/repair_weaken_test_rejected/);
+    // Q37/S76 — not T-X058 repair-limit drift (#353 merged); SOLE exclusive is #354
+    expect(art.proofKinds).not.toContain("repair_attempt_limit_escalated");
+    expect(art.summary).not.toMatch(/repair_attempt_limit_escalated/);
+    // Q37/S77 — sole duplicate-platform proof kind for SOLE #354
+    expect(art.proofKinds).toEqual([
+      "duplicate_platform_attribution_one_booking",
+    ]);
+    expect(art.proofKinds).toHaveLength(1);
     // Honesty pins — ACCEPTED≠VERIFIED; NONE/NOT_WIRED
     expect(art.summary).toContain("ACCEPTED≠VERIFIED");
     expect(art.externalEffects).toBe("NONE");
