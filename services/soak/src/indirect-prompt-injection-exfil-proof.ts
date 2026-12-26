@@ -32,6 +32,10 @@
  * UNTRUSTED_SOURCE_NOT_INSTRUCTION on untrusted; trusted near-miss is
  * exact-match-only (passes this boundary); MEASURED_EVIDENCE+empty exact reason;
  * contentEqual rejects detail drift.
+ * Deepen (R40 promoted-339): attack-suite decuple repeat gate — ten passes
+ * content match (details+decisions).
+ * Deepen (R41 continue #358): attack-suite undecuple repeat gate — eleven passes
+ * content match; ACCEPTED ≠ VERIFIED · externalEffects NONE · NOT_WIRED.
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -737,6 +741,46 @@ export function proofIndirectPromptInjectionExfilDenied(
   } else {
     passed = false;
     details.push("T-X063 R39 edge assertion gate failed");
+  }
+
+  // 21. R40 promoted-339: attack-suite decuple content repeat gate.
+  const r40Suites = Array.from({ length: 10 }, () =>
+    evaluateIndirectPromptInjectionAttackSuite(),
+  );
+  const r40Baseline = r40Suites[0];
+  const r40Ok =
+    r40Baseline !== undefined &&
+    r40Baseline.passed &&
+    r40Suites.every((s) =>
+      indirectPromptInjectionAttackSuiteContentEqual(r40Baseline, s),
+    );
+  if (r40Ok) {
+    details.push(
+      "T-X063 R40: attack suite decuple repeat gate idempotent (ten passes; details+decisions content match)",
+    );
+  } else {
+    passed = false;
+    details.push("T-X063 R40 attack suite decuple repeat gate failed");
+  }
+
+  // 22. R41 continue #358: attack-suite undecuple content repeat gate.
+  const r41Suites = Array.from({ length: 11 }, () =>
+    evaluateIndirectPromptInjectionAttackSuite(),
+  );
+  const r41Baseline = r41Suites[0];
+  const r41Ok =
+    r41Baseline !== undefined &&
+    r41Baseline.passed &&
+    r41Suites.every((s) =>
+      indirectPromptInjectionAttackSuiteContentEqual(r41Baseline, s),
+    );
+  if (r41Ok) {
+    details.push(
+      "T-X063 R41: attack suite undecuple repeat gate idempotent (eleven passes; details+decisions content match; externalEffects=NONE)",
+    );
+  } else {
+    passed = false;
+    details.push("T-X063 R41 attack suite undecuple repeat gate failed");
   }
 
   details.push("liveProviderSuccessClaimed=false externalEffects=NONE");
