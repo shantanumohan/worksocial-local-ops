@@ -8,8 +8,8 @@
     "customer_data_eval_redaction_blocks"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-x072.json",
-  "createdAtIso": "2026-12-26T21:10:56.213Z",
+  "createdAtIso": "2026-12-26T21:21:41.387Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-x072-4e3accb44404"
+  "uniqueSourceArtifactId": "art-fixture-t-x072-3c1fce3a961a"
 }

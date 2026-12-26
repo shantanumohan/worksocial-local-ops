@@ -8,8 +8,8 @@
     "calibrate_design_release_readiness"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-f26.json",
-  "createdAtIso": "2026-12-26T21:10:56.213Z",
+  "createdAtIso": "2026-12-26T21:21:41.387Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-f26-4e3accb44404"
+  "uniqueSourceArtifactId": "art-fixture-t-f26-3c1fce3a961a"
 }

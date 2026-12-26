@@ -8,8 +8,8 @@
     "partial_campaign_destinations_per_state"
   ],
   "evidenceRef": "soak/evidence/art-fixture-t-x045.json",
-  "createdAtIso": "2026-12-26T21:10:56.213Z",
+  "createdAtIso": "2026-12-26T21:21:41.387Z",
   "liveProviderSuccessClaimed": false,
   "externalEffects": "NONE",
-  "uniqueSourceArtifactId": "art-fixture-t-x045-4e3accb44404"
+  "uniqueSourceArtifactId": "art-fixture-t-x045-3c1fce3a961a"
 }
