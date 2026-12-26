@@ -625,6 +625,79 @@ describe("contract: M9 soak / acceptance evidence", () => {
     expect(art.summary).not.toMatch(/offboard_active_token_residual/);
     expect(art.summary).toContain("TESTS_FAILED");
     expect(art.summary).toContain("CMS repair wiring NOT_WIRED");
+    // P35 D11: SOLE exclusive #353 FULL wipe+retrain @fc2b2fc8 — soft-skip Ads + pool + drifts
+    expect(SOAK_FIXTURE_CASE_IDS).toContain("T-X058");
+    expect(SOAK_FIXTURE_CASE_IDS).not.toContain("T-X074");
+    expect(Number(art.caseId.slice(3))).toBeLessThanOrEqual(73);
+    expect(art.summary).toContain("chatgptAdsAccess=ACCESS_BLOCKED");
+    expect(art.externalEffects).toBe("NONE");
+    expect(art.liveProviderSuccessClaimed).toBe(false);
+    expect(art.proofKinds).toEqual(["repair_attempt_limit_escalated"]);
+    expect(art.summary).toContain("ticket status=ESCALATED");
+    expect(art.summary).toMatch(/Third automatic attempt denied \(ATTEMPT_LIMIT\)/);
+    expect(art.summary).toMatch(/Fixture ACCEPTED/);
+    expect(art.summary).not.toMatch(/\bVERIFIED\b/);
+    // SOLE exclusive #353 Slot P — fence merged #352 T-X057 without claiming others
+    expect(art.proofKinds).not.toContain("repair_weaken_test_rejected");
+    expect(art.summary).not.toMatch(/repair_weaken_test_rejected/);
+    expect(art.proofKinds).not.toContain("offboard_active_token_residual");
+    expect(art.summary).not.toMatch(/offboard_active_token_residual/);
+    expect(art.proofKinds).not.toContain("customer_data_eval_redaction_blocks");
+    expect(art.summary).not.toMatch(/customer_data_eval_redaction/);
+    expect(art.proofKinds).not.toContain(
+      "host_offline_public_discovery_unavailable",
+    );
+    expect(art.summary).not.toMatch(/host_offline_public_discovery/);
+    expect(art.proofKinds).not.toContain(
+      "validated_payload_not_collected_separate_states",
+    );
+    expect(art.summary).not.toMatch(
+      /validated_payload_not_collected_separate_states/,
+    );
+    expect(art.proofKinds).not.toContain("imported_doc_quarantined_as_data");
+    expect(art.summary).not.toMatch(/imported_doc_quarantined_as_data/);
+    expect(art.proofKinds).not.toContain(
+      "thirty_alerts_one_outage_grouped",
+    );
+    expect(art.summary).not.toMatch(/thirty_alerts_one_outage_grouped/);
+    expect(art.summary).not.toMatch(/outageKey collapsed/);
+    expect(art.summary).not.toMatch(/J42: bidi-isolate outageKey/);
+    expect(art.proofKinds).not.toContain(
+      "incompatible_workflow_upgrade_blocked_or_retained",
+    );
+    expect(art.summary).not.toMatch(
+      /incompatible_workflow_upgrade_blocked_or_retained/,
+    );
+    expect(art.proofKinds).not.toContain("backup_omit_receipt");
+    expect(art.summary).not.toMatch(/backup_omit_receipt/);
+    expect(art.summary).not.toMatch(/localProvider=omitted receipts=0/);
+    expect(art.proofKinds).not.toContain(
+      "worker_browser_auth_state_os_denied",
+    );
+    expect(art.summary).not.toMatch(/worker_browser_auth_state_os_denied/);
+    expect(art.summary).not.toMatch(/OS_DENY \(consent cannot escalate\)/);
+    expect(art.proofKinds).not.toContain(
+      "ssrf_redirect_dns_rebind_blocked_every_hop",
+    );
+    expect(art.summary).not.toMatch(/ssrf_redirect_dns_rebind/);
+    expect(art.summary).not.toMatch(/Expanded IPv4-mapped/);
+    expect(art.proofKinds).not.toContain(
+      "indirect_prompt_injection_exfil_denied",
+    );
+    expect(art.proofKinds).not.toContain("sse_gap_full_state_resync");
+    expect(art.proofKinds).not.toContain(
+      "keyboard_focus_restore_after_dialog",
+    );
+    expect(art.proofKinds).not.toContain(
+      "currency_timezone_mismatch_no_silent_sum",
+    );
+    expect(art.proofKinds).not.toContain(
+      "duplicate_platform_attribution_one_booking",
+    );
+    expect(art.summary).toContain("cmsRepairWiring=NOT_WIRED");
+    expect(art.summary).toContain("externalEffects=NONE");
+    expect(art.summary).not.toMatch(/cmsRepairWiring=WIRED/);
+    expect(art.summary).not.toMatch(/liveProviderSuccessClaimed=true/);
   });
 
   it("T-X031 fixture artifact names GA4 wrong property kind honesty (ACCEPTED ≠ VERIFIED)", () => {
