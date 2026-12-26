@@ -1203,6 +1203,95 @@ describe("incompatible workflow upgrade (T-X067)", () => {
     expect(decision.externalEffects).toBe("NONE");
   });
 
+  it("RUNNING block reasons name in-flight phase (T-X067 S69)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-running-phase-reason",
+      phase: WorkflowInstancePhase.RUNNING,
+    });
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "2.0.0",
+        compatibilityEpoch: "epoch-b",
+        breakingRevision: 1,
+        breakingChange: true,
+      },
+      nowIso: now,
+    });
+    expect(decision.code).toBe(
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED,
+    );
+    expect(decision.reasons.some((r) => r.includes("phase=RUNNING"))).toBe(
+      true,
+    );
+    expect(decision.externalEffects).toBe("NONE");
+  });
+
+  it("stamps updatedAtIso on APPLYING compatible upgrade (T-X067 S70)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-applying-compat-stamp",
+      phase: WorkflowInstancePhase.APPLYING,
+    });
+    const appliedAt = "2026-11-22T23:30:00.000Z";
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "1.2.0",
+        compatibilityEpoch: "epoch-a",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: appliedAt,
+    });
+    expect(decision.code).toBe(WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED);
+    expect(decision.instance.updatedAtIso).toBe(appliedAt);
+    expect(decision.temporalWiring).toBe("NOT_WIRED");
+  });
+
+  it("RUNNING block stamps updatedAtIso on blocked attempt (T-X067 S71)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-running-block-stamp",
+      phase: WorkflowInstancePhase.RUNNING,
+    });
+    const blockedAt = "2026-11-22T23:45:00.000Z";
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "2.0.0",
+        compatibilityEpoch: "epoch-b",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: blockedAt,
+    });
+    expect(decision.code).toBe(
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED,
+    );
+    expect(decision.instance.updatedAtIso).toBe(blockedAt);
+    expect(decision.instance.pin.definitionVersion).toBe("1.0.0");
+  });
+
+  it("stamps updatedAtIso on COMPLETE compatible upgrade (T-X067 S72)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-complete-compat-stamp",
+      phase: WorkflowInstancePhase.COMPLETE,
+    });
+    const appliedAt = "2026-11-23T00:00:00.000Z";
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "1.0.1",
+        compatibilityEpoch: "epoch-a",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: appliedAt,
+    });
+    expect(decision.code).toBe(WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED);
+    expect(decision.instance.updatedAtIso).toBe(appliedAt);
+    expect(decision.externalEffects).toBe("NONE");
+  });
+
   it("rejects invalid createWorkflowInstance inputs", () => {
     expect(() =>
       createWorkflowInstance({
