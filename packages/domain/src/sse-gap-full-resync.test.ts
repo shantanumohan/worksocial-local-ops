@@ -508,6 +508,40 @@ describe("SSE gap after offline UI (T-X062)", () => {
     expect(negInfCover.liveProviderSuccessClaimed).toBe(false);
   });
 
+  it("F46 refuses fractional coversThroughSeq while gap pending without clearing floor", () => {
+    let cursor = createSseUiCursor({
+      lastAppliedSeq: 8,
+      stateDigest: "digest-seq-8",
+    });
+    cursor = markSseUiOffline(cursor);
+    const gap = evaluateSseEventAfterOffline({
+      cursor,
+      event: { seq: 12, payloadId: "e-gap-12" },
+      reconnecting: true,
+    });
+    expect(gap.cursor.minResyncThroughSeq).toBe(12);
+
+    const fracCover = applySseFullStateResync({
+      cursor: gap.cursor,
+      snapshot: {
+        revision: 10,
+        coversThroughSeq: 12.5,
+        entityCount: 3,
+        stateDigest: "digest-snap-frac-cover",
+      },
+    });
+    expect(fracCover.code).toBe("SNAPSHOT_INSUFFICIENT_COVERAGE");
+    expect(fracCover.allowedIncremental).toBe(false);
+    expect(fracCover.fullStateResyncRequired).toBe(true);
+    expect(fracCover.cursor.lastAppliedSeq).toBe(8);
+    expect(fracCover.cursor.minResyncThroughSeq).toBe(12);
+    expect(fracCover.cursor.stateDigest).toBe("digest-seq-8");
+    expect(fracCover.liveProviderWiring).toBe("NOT_WIRED");
+    expect(fracCover.externalEffects).toBe("NONE");
+    expect(fracCover.chatgptAdsAccess).toBe("ACCESS_BLOCKED");
+    expect(fracCover.liveProviderSuccessClaimed).toBe(false);
+  });
+
   it("F37 refuses negative seq without mutating cursor", () => {
     const cursor = createSseUiCursor({
       lastAppliedSeq: 5,
