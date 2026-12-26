@@ -8,12 +8,13 @@
  * a mismatch or a match against blanks. Live provider wiring: NOT_WIRED.
  * External effects: NONE. Fixture ACCEPTED ≠ sandbox/prod VERIFIED.
  *
- * Hillclimb G35–G44: evaluateCurrencyTimezoneLiveClaim — refuse live VERIFIED /
+ * Hillclimb G35–G45: evaluateCurrencyTimezoneLiveClaim — refuse live VERIFIED /
  * silent-sum-on-mismatch claims; FALSE_AGGREGATED_PASS when claimed PASS
  * without measured AGGREGATED + totalMinor. G36: dimension mismatch on PASS claim.
  * G42: blank-after-normalize claimed/measured dimensions refuse PASS.
  * G43: blank observationId → INVALID_DIMENSION (no silent sum).
  * G44: signed-zero (-0) amountMinor / claim totals → refuse (not non-negative).
+ * G45: duplicate observationId (trim-equal) → INVALID_DIMENSION (no silent double-count).
  */
 
 export type CurrencyTimezoneObservation = {
@@ -103,6 +104,23 @@ export function aggregateCurrencyTimezoneSeries(
       reportingTimezones: [],
       reasons: [
         "Blank observationId — refuse silent sum (T-X060 G43 wipe15)",
+      ],
+      ...honesty,
+    };
+  }
+
+  const normalizedIds = observations.map((o) => o.observationId.trim());
+  const hasDuplicateObservationId =
+    new Set(normalizedIds).size !== normalizedIds.length;
+  if (hasDuplicateObservationId) {
+    return {
+      ok: false,
+      code: "INVALID_DIMENSION",
+      totalMinor: null,
+      currencies: [],
+      reportingTimezones: [],
+      reasons: [
+        "Duplicate observationId — refuse silent double-count (T-X060 G45 wipe15)",
       ],
       ...honesty,
     };
