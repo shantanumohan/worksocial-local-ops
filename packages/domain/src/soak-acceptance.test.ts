@@ -1594,7 +1594,7 @@ describe("soak-acceptance domain", () => {
   });
 });
 
-describe("T-X066 backup omit receipt (idle hillclimb L36+ continue L65)", () => {
+describe("T-X066 backup omit receipt (idle hillclimb L36+ continue L66)", () => {
   it("T-X066 maps only BACKUP_OMIT_RECEIPT; sibling proofs exclude T-X066 (L36)", () => {
     expect(expectedProofsForFixtureCase("T-X066")).toEqual([
       SoakProofKind.BACKUP_OMIT_RECEIPT,
@@ -2116,6 +2116,27 @@ describe("T-X066 backup omit receipt (idle hillclimb L36+ continue L65)", () => 
     expect(thirtyAlerts).toContain("T-X068");
     expect(thirtyAlerts).not.toContain("T-X066");
     expect(SOAK_CHATGPT_ADS_SOFT_SKIP_CASE_IDS).not.toContain("T-X066");
+    expect(expectedProofsForFixtureCase("T-X066")).toEqual([
+      SoakProofKind.BACKUP_OMIT_RECEIPT,
+    ]);
+    expect(mapProofToFixtureCases(SoakProofKind.BACKUP_OMIT_RECEIPT)).toEqual([
+      "T-X066",
+    ]);
+  });
+
+  it("T-X066 imported-doc-quarantine and validated-payload proofs exclude; T-X069/T-X070 (L66)", () => {
+    const importedDoc = mapProofToFixtureCases(
+      SoakProofKind.IMPORTED_DOC_QUARANTINED_AS_DATA,
+    );
+    expect(importedDoc).toContain("T-X069");
+    expect(importedDoc).not.toContain("T-X066");
+    const validatedPayload = mapProofToFixtureCases(
+      SoakProofKind.VALIDATED_PAYLOAD_NOT_COLLECTED_SEPARATE_STATES,
+    );
+    expect(validatedPayload).toContain("T-X070");
+    expect(validatedPayload).not.toContain("T-X066");
+    expect(soakNotWiredLiveWiring()).toEqual(SOAK_NOT_WIRED_LIVE_WIRING);
+    expect(SOAK_FIXTURE_STATUS_HONEST_NOTE).toMatch(/ACCEPTED/);
     expect(expectedProofsForFixtureCase("T-X066")).toEqual([
       SoakProofKind.BACKUP_OMIT_RECEIPT,
     ]);
