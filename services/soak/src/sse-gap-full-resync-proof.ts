@@ -1,9 +1,9 @@
 /**
  * Fixture proof for T-X062 — SSE gap after offline UI → full-state resync.
- * Hillclimb F32–F45: liveProviderWiring=NOT_WIRED; chatgptAdsAccess=ACCESS_BLOCKED;
+ * Hillclimb F32–F46: liveProviderWiring=NOT_WIRED; chatgptAdsAccess=ACCESS_BLOCKED;
  * LIVE_SSE_CLAIM_REFUSED for live VERIFIED / live SSE wire; STILL_OFFLINE;
  * regressive snapshot refuse; online gap; pending-gap blocks invent;
- * covering-beyond; invalid seq refuse; non-finite coversThroughSeq refuse (F43–F45).
+ * covering-beyond; invalid seq refuse; invalid coversThroughSeq refuse (F43–F46).
  * External effects: NONE. Never invents live VERIFIED.
  */
 
@@ -463,6 +463,38 @@ export function proofSseGapFullStateResync(nowIso: string): SoakProofRecord {
     passed = false;
     details.push(
       `F45 -Infinity coversThroughSeq unexpectedly ${JSON.stringify(negInfCover)}`,
+    );
+  }
+
+  // 2q. F46 — fractional coversThroughSeq → SNAPSHOT_INSUFFICIENT_COVERAGE; gap floor unchanged.
+  const fracCover = applySseFullStateResync({
+    cursor: f38Gap.cursor,
+    snapshot: {
+      revision: 10,
+      coversThroughSeq: 12.5,
+      entityCount: 3,
+      stateDigest: "digest-snap-frac-cover",
+    },
+  });
+  if (
+    fracCover.code === "SNAPSHOT_INSUFFICIENT_COVERAGE" &&
+    fracCover.allowedIncremental === false &&
+    fracCover.fullStateResyncRequired === true &&
+    fracCover.cursor.lastAppliedSeq === 8 &&
+    fracCover.cursor.minResyncThroughSeq === 12 &&
+    fracCover.cursor.stateDigest === "digest-seq-8" &&
+    fracCover.liveProviderWiring === "NOT_WIRED" &&
+    fracCover.externalEffects === "NONE" &&
+    fracCover.chatgptAdsAccess === "ACCESS_BLOCKED" &&
+    fracCover.liveProviderSuccessClaimed === false
+  ) {
+    details.push(
+      "F46 coversThroughSeq=12.5 with minResync=12 → SNAPSHOT_INSUFFICIENT_COVERAGE; floor unchanged; stateDigest retained",
+    );
+  } else {
+    passed = false;
+    details.push(
+      `F46 fractional coversThroughSeq unexpectedly ${JSON.stringify(fracCover)}`,
     );
   }
 
