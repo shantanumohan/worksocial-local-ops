@@ -1292,6 +1292,97 @@ describe("incompatible workflow upgrade (T-X067)", () => {
     expect(decision.externalEffects).toBe("NONE");
   });
 
+  it("RUNNING block retains breakingRevision on blocked attempt (T-X067 S73)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-running-rev-retain",
+      phase: WorkflowInstancePhase.RUNNING,
+      breakingRevision: 2,
+    });
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "2.0.0",
+        compatibilityEpoch: "epoch-a",
+        breakingRevision: 5,
+        breakingChange: false,
+      },
+      nowIso: now,
+    });
+    expect(decision.code).toBe(
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED,
+    );
+    expect(decision.instance.pin.breakingRevision).toBe(2);
+    expect(decision.retainedPin.breakingRevision).toBe(2);
+    expect(decision.externalEffects).toBe("NONE");
+  });
+
+  it("APPLYING block retains definitionId on blocked attempt (T-X067 S74)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-applying-defid-retain",
+      phase: WorkflowInstancePhase.APPLYING,
+    });
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "2.0.0",
+        compatibilityEpoch: "epoch-b",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: now,
+    });
+    expect(decision.code).toBe(
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED,
+    );
+    expect(decision.instance.pin.definitionId).toBe("def-publish");
+    expect(decision.retainedPin.definitionId).toBe("def-publish");
+    expect(decision.temporalWiring).toBe("NOT_WIRED");
+  });
+
+  it("COMPLETE compatible upgrade reports upgradeApplied (T-X067 S75)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-complete-upgrade-applied",
+      phase: WorkflowInstancePhase.COMPLETE,
+    });
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "1.0.2",
+        compatibilityEpoch: "epoch-a",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: now,
+    });
+    expect(decision.code).toBe(WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED);
+    expect(decision.upgradeApplied).toBe(true);
+    expect(decision.allowed).toBe(true);
+    expect(decision.instance.pin.definitionVersion).toBe("1.0.2");
+  });
+
+  it("IDLE incompatible retain reports allowed false (T-X067 S76)", () => {
+    const instance = baseInstance({
+      workflowId: "wf-idle-allowed-false",
+      phase: WorkflowInstancePhase.IDLE,
+    });
+    const decision = evaluateWorkflowDefinitionUpgrade({
+      instance,
+      proposed: {
+        definitionVersion: "2.0.0",
+        compatibilityEpoch: "epoch-b",
+        breakingRevision: 0,
+        breakingChange: false,
+      },
+      nowIso: now,
+    });
+    expect(decision.code).toBe(
+      WorkflowUpgradeCode.COMPATIBLE_DEFINITION_RETAINED,
+    );
+    expect(decision.allowed).toBe(false);
+    expect(decision.upgradeApplied).toBe(false);
+    expect(decision.externalEffects).toBe("NONE");
+  });
+
   it("rejects invalid createWorkflowInstance inputs", () => {
     expect(() =>
       createWorkflowInstance({

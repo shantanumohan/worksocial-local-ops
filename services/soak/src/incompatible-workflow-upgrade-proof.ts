@@ -1707,6 +1707,132 @@ export function proofIncompatibleWorkflowUpgradeBlockedOrRetained(
     );
   }
 
+  const runningRevRetainS73 = createWorkflowInstance({
+    workflowId: `wf-tx067-running-rev-retain-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    breakingRevision: 2,
+    phase: WorkflowInstancePhase.RUNNING,
+    nowIso,
+  });
+  const runningRevRetainDecisionS73 = evaluateWorkflowDefinitionUpgrade({
+    instance: runningRevRetainS73,
+    proposed: {
+      definitionVersion: "2.0.0",
+      compatibilityEpoch: "epoch-a",
+      breakingRevision: 5,
+      breakingChange: false,
+    },
+    nowIso,
+  });
+  if (
+    runningRevRetainDecisionS73.code ===
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED &&
+    runningRevRetainDecisionS73.instance.pin.breakingRevision === 2
+  ) {
+    details.push("S73 RUNNING block retains breakingRevision on blocked attempt");
+  } else {
+    passed = false;
+    details.push(
+      `S73 RUNNING+rev-retain unexpectedly ${JSON.stringify(runningRevRetainDecisionS73)}`,
+    );
+  }
+
+  const applyingDefIdRetainS74 = createWorkflowInstance({
+    workflowId: `wf-tx067-applying-defid-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.APPLYING,
+    nowIso,
+  });
+  const applyingDefIdRetainDecisionS74 = evaluateWorkflowDefinitionUpgrade({
+    instance: applyingDefIdRetainS74,
+    proposed: {
+      definitionVersion: "2.0.0",
+      compatibilityEpoch: "epoch-b",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso,
+  });
+  if (
+    applyingDefIdRetainDecisionS74.code ===
+      WorkflowUpgradeCode.INCOMPATIBLE_UPGRADE_BLOCKED &&
+    applyingDefIdRetainDecisionS74.instance.pin.definitionId ===
+      "def-fixture-publish"
+  ) {
+    details.push("S74 APPLYING block retains definitionId on blocked attempt");
+  } else {
+    passed = false;
+    details.push(
+      `S74 APPLYING+defid unexpectedly ${JSON.stringify(applyingDefIdRetainDecisionS74)}`,
+    );
+  }
+
+  const completeUpgradeAppliedS75 = createWorkflowInstance({
+    workflowId: `wf-tx067-complete-applied-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.COMPLETE,
+    nowIso,
+  });
+  const completeUpgradeAppliedDecisionS75 = evaluateWorkflowDefinitionUpgrade({
+    instance: completeUpgradeAppliedS75,
+    proposed: {
+      definitionVersion: "1.0.2",
+      compatibilityEpoch: "epoch-a",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso,
+  });
+  if (
+    completeUpgradeAppliedDecisionS75.code ===
+      WorkflowUpgradeCode.COMPATIBLE_UPGRADE_APPLIED &&
+    completeUpgradeAppliedDecisionS75.upgradeApplied === true
+  ) {
+    details.push("S75 COMPLETE compatible upgrade reports upgradeApplied");
+  } else {
+    passed = false;
+    details.push(
+      `S75 COMPLETE+applied unexpectedly ${JSON.stringify(completeUpgradeAppliedDecisionS75)}`,
+    );
+  }
+
+  const idleAllowedFalseS76 = createWorkflowInstance({
+    workflowId: `wf-tx067-idle-allowed-false-${randomUUID().slice(0, 8)}`,
+    definitionId: "def-fixture-publish",
+    definitionVersion: "1.0.0",
+    compatibilityEpoch: "epoch-a",
+    phase: WorkflowInstancePhase.IDLE,
+    nowIso,
+  });
+  const idleAllowedFalseDecisionS76 = evaluateWorkflowDefinitionUpgrade({
+    instance: idleAllowedFalseS76,
+    proposed: {
+      definitionVersion: "2.0.0",
+      compatibilityEpoch: "epoch-b",
+      breakingRevision: 0,
+      breakingChange: false,
+    },
+    nowIso,
+  });
+  if (
+    idleAllowedFalseDecisionS76.code ===
+      WorkflowUpgradeCode.COMPATIBLE_DEFINITION_RETAINED &&
+    idleAllowedFalseDecisionS76.allowed === false
+  ) {
+    details.push("S76 IDLE incompatible retain reports allowed false");
+  } else {
+    passed = false;
+    details.push(
+      `S76 IDLE+allowed unexpectedly ${JSON.stringify(idleAllowedFalseDecisionS76)}`,
+    );
+  }
+
   details.push(
     "liveProviderSuccessClaimed=false externalEffects=NONE temporalWiring=NOT_WIRED",
   );
