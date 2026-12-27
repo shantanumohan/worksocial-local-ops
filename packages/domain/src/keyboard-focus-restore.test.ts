@@ -451,6 +451,27 @@ describe("keyboard focus restore (T-X061)", () => {
     expect(closed.code).toBe("FOCUS_LOST");
   });
 
+  it("idempotent mark keeps backward trap through Shift+Tab then FOCUS_LOST close (T56)", () => {
+    const opened = openOverlayFocus({
+      session: emptyFocusSession(),
+      triggerId: "btn-review",
+      dialogFocusables: dialog,
+    });
+    const marked = markTriggerUnrestorable(
+      markTriggerUnrestorable(opened.session),
+    );
+    const step = cycleDialogFocus({
+      session: marked,
+      direction: "backward",
+    });
+    expect(step.ok).toBe(true);
+    expect(step.session.activeFocusId).toBe("dlg-confirm");
+    expect(step.session.overlayOpen).toBe(true);
+    expect(step.session.triggerRestorable).toBe(false);
+    const closed = closeOverlayRestoreFocus({ session: step.session });
+    expect(closed.code).toBe("FOCUS_LOST");
+  });
+
   it("cycleDialogFocus fails closed when open session has empty focusables (T52)", () => {
     const opened = openOverlayFocus({
       session: emptyFocusSession(),
