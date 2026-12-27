@@ -261,6 +261,34 @@ describe("browser-auth-isolation (T-X065)", () => {
     }
   });
 
+  it("M21: host-admin forged consent cannot mount workspace partition", () => {
+    const decision = evaluateBrowserAuthStateAccess({
+      principal: BrowserAuthPrincipal.HOST_ADMIN,
+      stateKind: BrowserAuthStateKind.WORKSPACE_BROWSER_PARTITION,
+      explicitUserConsent: true,
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.code).toBe(BrowserAuthAccessCode.OS_DENY);
+    expect(decision.code).not.toBe(BrowserAuthAccessCode.ALLOWED);
+    expect(decision.authMaterialReturned).toBe(false);
+    expect(decision.externalEffects).toBe("NONE");
+    expect(decision.liveBrowserAuthWiring).toBe("NOT_WIRED");
+  });
+
+  it("M21: omitted consent on system kinds stays OS deny for browser-pool", () => {
+    for (const stateKind of SYSTEM_BROWSER_AUTH_STATE_KINDS) {
+      const decision = evaluateBrowserAuthStateAccess({
+        principal: BrowserAuthPrincipal.BROWSER_POOL,
+        stateKind,
+      });
+      expect(decision.allowed).toBe(false);
+      expect(decision.code).toBe(BrowserAuthAccessCode.OS_DENY);
+      expect(decision.authMaterialReturned).toBe(false);
+      expect(decision.externalEffects).toBe("NONE");
+      expect(decision.liveBrowserAuthWiring).toBe("NOT_WIRED");
+    }
+  });
+
   it("locks host-admin false consent on system kinds and workspace (M19)", () => {
     for (const stateKind of SYSTEM_BROWSER_AUTH_STATE_KINDS) {
       const decision = evaluateBrowserAuthStateAccess({
