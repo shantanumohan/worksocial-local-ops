@@ -100,6 +100,11 @@ describe("proofIndirectPromptInjectionExfilDenied (T-X063)", () => {
         d.includes("T-X063 R41: attack suite undecuple repeat gate idempotent"),
       ),
     ).toBe(true);
+    expect(
+      proof.details.some((d) =>
+        d.includes("T-X063 R42: attack suite dodecuple repeat gate idempotent"),
+      ),
+    ).toBe(true);
     expect(proof.details.some((d) => d.includes("externalEffects=NONE"))).toBe(
       true,
     );
