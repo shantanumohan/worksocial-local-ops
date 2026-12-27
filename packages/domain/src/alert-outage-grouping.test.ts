@@ -505,6 +505,40 @@ describe("alert outage grouping (T-X068)", () => {
     expect(incidents[0]!.severity).toBe(AlertSeverity.P0);
   });
 
+  it("collapses variation-selector splits (T-X068 J48)", () => {
+    const key = "provider:fixture-crm";
+    const split = `provider:\ufe00fix\ufe0fture-crm`;
+    expect(normalizeOutageKey(split)).toBe(key);
+    const alerts = [
+      alertAt(1, split, 0),
+      alertAt(2, key, 1000),
+    ];
+    const incidents = groupAlertsIntoIncidents({
+      alerts,
+      incidentIdForOutageKey: (k) => `inc-${k}`,
+    });
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]!.outageKey).toBe(key);
+  });
+
+  it("collapses interlinear annotation anchor splits (T-X068 J49)", () => {
+    const key = "host:local-1";
+    const split = `host:\ufff9local\ufffb-1`;
+    expect(normalizeOutageKey(split)).toBe(key);
+    const split2 = `\ufffa${key}`;
+    expect(normalizeOutageKey(split2)).toBe(key);
+    const alerts = [
+      alertAt(1, split, 0),
+      alertAt(2, key, 1000, AlertSeverity.P0),
+    ];
+    const incidents = groupAlertsIntoIncidents({
+      alerts,
+      incidentIdForOutageKey: (k) => `inc-${k}`,
+    });
+    expect(incidents).toHaveLength(1);
+    expect(incidents[0]!.severity).toBe(AlertSeverity.P0);
+  });
+
   it("collapses hangul filler splits in outageKey (T-X068 J44)", () => {
     const key = "capability:gsc-fetch";
     const split = `capability:\u115fgsc\u1160-fetch`;

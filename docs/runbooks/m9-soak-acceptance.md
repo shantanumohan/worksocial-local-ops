@@ -319,7 +319,7 @@ Suggested owner Windows flow (state off OneDrive):
 
 **T-X061** maps only to `KEYBOARD_FOCUS_RESTORE_AFTER_DIALOG` (dialog open/trap/restore or FOCUS_LOST; not live VERIFIED).
 
-**T-X068** maps only to `THIRTY_ALERTS_ONE_OUTAGE_GROUPED` (thirty alerts sharing one normalized outageKey — whitespace / invisible Unicode / narrow-space / en-quad / three-per-em / ogham / MVS / Mongolian FVS / CGJ+ALM / bidi embedding+isolate+format / hangul filler collapse — → one grouped incident with chronological alertIds / max severity / uniqueSources; no case-fold merge; live NOT_WIRED; not live VERIFIED).
+**T-X068** maps only to `THIRTY_ALERTS_ONE_OUTAGE_GROUPED` (thirty alerts sharing one normalized outageKey — whitespace / invisible Unicode / narrow-space / en-quad / three-per-em / ogham / MVS / Mongolian FVS / CGJ+ALM / variation selectors / interlinear-annotation anchors / bidi embedding+isolate+format / hangul filler collapse — → one grouped incident with chronological alertIds / max severity / uniqueSources; no case-fold merge; live NOT_WIRED; not live VERIFIED).
 
 **T-X064** maps only to `SSRF_REDIRECT_DNS_REBIND_BLOCKED_EVERY_HOP` (redirect + DNS rebind blocked every hop; fixture only; not live VERIFIED).
 

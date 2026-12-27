@@ -1,5 +1,5 @@
 /**
- * Contract: T-X068 thirty alerts one outage — grouped incident (hillclimb J28–J47).
+ * Contract: T-X068 thirty alerts one outage — grouped incident (hillclimb J28–J49).
  * ACCEPTED ≠ VERIFIED. externalEffects NONE. live provider NOT_WIRED. Ads soft-skip.
  */
 import { readFileSync } from "node:fs";
@@ -135,6 +135,8 @@ describe("contract: T-X068 thirty alerts one outage grouped", () => {
     expect(proof?.details.some((d) => /J45:/i.test(d))).toBe(true);
     expect(proof?.details.some((d) => /J46:/i.test(d))).toBe(true);
     expect(proof?.details.some((d) => /J47:/i.test(d))).toBe(true);
+    expect(proof?.details.some((d) => /J48:/i.test(d))).toBe(true);
+    expect(proof?.details.some((d) => /J49:/i.test(d))).toBe(true);
     expect(
       proof?.details.some((d) => /externalEffects=NONE/i.test(d)),
     ).toBe(true);

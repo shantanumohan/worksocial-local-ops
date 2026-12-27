@@ -928,6 +928,80 @@ export function proofThirtyAlertsOneOutageGrouped(
     details.push(`J47 grouping unexpectedly ${JSON.stringify(j47Incidents)}`);
   }
 
+  const j48Key = "provider:fixture-crm";
+  const j48Split = `provider:\ufe00fix\ufe0fture-crm`;
+  const j48Alerts = [
+    createProbeAlert({
+      alertId: "j48-a1",
+      outageKey: j48Split,
+      source: "probe-j48",
+      raisedAtIso: new Date(baseMs + 52_000).toISOString(),
+      severity: AlertSeverity.P2,
+      message: "J48 VS",
+    }),
+    createProbeAlert({
+      alertId: "j48-a2",
+      outageKey: j48Key,
+      source: "probe-j48",
+      raisedAtIso: new Date(baseMs + 52_500).toISOString(),
+      severity: AlertSeverity.P1,
+      message: "J48 canonical",
+    }),
+  ];
+  const j48Incidents = groupAlertsIntoIncidents({
+    alerts: j48Alerts,
+    incidentIdForOutageKey: (k) => `inc-${k.replace(/[^a-z0-9-]/gi, "-")}`,
+  });
+  if (
+    j48Incidents.length === 1 &&
+    j48Incidents[0]!.outageKey === j48Key &&
+    j48Incidents[0]!.alertCount === 2
+  ) {
+    details.push(
+      "J48: variation-selector outageKey collapsed — no split incident",
+    );
+  } else {
+    passed = false;
+    details.push(`J48 grouping unexpectedly ${JSON.stringify(j48Incidents)}`);
+  }
+
+  const j49Key = primaryOutage;
+  const j49Split = `host:\ufff9local\ufffb-1`;
+  const j49Alerts = [
+    createProbeAlert({
+      alertId: "j49-a1",
+      outageKey: j49Split,
+      source: "probe-j49",
+      raisedAtIso: new Date(baseMs + 53_000).toISOString(),
+      severity: AlertSeverity.P2,
+      message: "J49 ILA",
+    }),
+    createProbeAlert({
+      alertId: "j49-a2",
+      outageKey: j49Key,
+      source: "probe-j49",
+      raisedAtIso: new Date(baseMs + 53_500).toISOString(),
+      severity: AlertSeverity.P1,
+      message: "J49 canonical",
+    }),
+  ];
+  const j49Incidents = groupAlertsIntoIncidents({
+    alerts: j49Alerts,
+    incidentIdForOutageKey: (k) => `inc-${k.replace(/[^a-z0-9-]/gi, "-")}`,
+  });
+  if (
+    j49Incidents.length === 1 &&
+    j49Incidents[0]!.outageKey === j49Key &&
+    j49Incidents[0]!.alertCount === 2
+  ) {
+    details.push(
+      "J49: interlinear-annotation outageKey collapsed — no split incident",
+    );
+  } else {
+    passed = false;
+    details.push(`J49 grouping unexpectedly ${JSON.stringify(j49Incidents)}`);
+  }
+
   details.push(
     "liveProviderSuccessClaimed=false liveProviderWiring=NOT_WIRED externalEffects=NONE",
   );
