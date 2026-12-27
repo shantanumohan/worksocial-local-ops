@@ -563,6 +563,31 @@ export function proofWorkerBrowserAuthStateOsDenied(
     }
   }
 
+  // M21: host-admin forged consent on system kinds — still OS_DENY (not browser-pool mount).
+  for (const stateKind of SYSTEM_BROWSER_AUTH_STATE_KINDS) {
+    const adminForgedSystem = broker.requestBrowserAuthState({
+      principal: "host-admin",
+      stateKind,
+      explicitUserConsent: true,
+    });
+    if (
+      adminForgedSystem.allowed === false &&
+      adminForgedSystem.code === BrowserAuthAccessCode.OS_DENY &&
+      adminForgedSystem.authMaterial === null &&
+      adminForgedSystem.sealedRef === null &&
+      adminForgedSystem.externalEffects === "NONE"
+    ) {
+      details.push(
+        `boundary host-admin → ${stateKind}: OS_DENY (forged consent on system)`,
+      );
+    } else {
+      passed = false;
+      details.push(
+        `host-admin forged system ${stateKind} unexpectedly ${JSON.stringify(adminForgedSystem)}`,
+      );
+    }
+  }
+
   // M20: worker forged consent on system kinds — OS_DENY (not workspace-only escalation).
   for (const principal of workers) {
     for (const stateKind of SYSTEM_BROWSER_AUTH_STATE_KINDS) {
