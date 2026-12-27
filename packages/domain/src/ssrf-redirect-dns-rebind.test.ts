@@ -1875,6 +1875,206 @@ describe("SSRF redirect + DNS rebind (T-X064)", () => {
     }
   });
 
+  it("blocks IPv4-mapped 10.0.0.0/8 ::ffff:10.x on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-mapped-ten",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-mapped-ten-rebind",
+          resolvedAddresses: ["::ffff:10.0.0.44"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2MappedTen = decision.hopVerdicts[2];
+    if (hop2MappedTen && !hop2MappedTen.allowed) {
+      expect(hop2MappedTen.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2MappedTen.hostname).toBe("cdn.worksocial.com");
+      expect(hop2MappedTen.resolvedAddresses).toEqual(["::ffff:10.0.0.44"]);
+    }
+  });
+
+  it("blocks IPv4-mapped RFC1918 ::ffff:172.16.x on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-mapped-172",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-mapped-172-rebind",
+          resolvedAddresses: ["::ffff:172.16.88.1"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2Mapped172 = decision.hopVerdicts[2];
+    if (hop2Mapped172 && !hop2Mapped172.allowed) {
+      expect(hop2Mapped172.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2Mapped172.hostname).toBe("cdn.worksocial.com");
+      expect(hop2Mapped172.resolvedAddresses).toEqual(["::ffff:172.16.88.1"]);
+    }
+  });
+
+  it("blocks expanded IPv4-mapped loopback on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-expanded-loop",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-expanded-loop-rebind",
+          resolvedAddresses: ["0:0:0:0:0:ffff:127.0.0.1"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2ExpandedLoop = decision.hopVerdicts[2];
+    if (hop2ExpandedLoop && !hop2ExpandedLoop.allowed) {
+      expect(hop2ExpandedLoop.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2ExpandedLoop.hostname).toBe("cdn.worksocial.com");
+      expect(hop2ExpandedLoop.resolvedAddresses).toEqual([
+        "0:0:0:0:0:ffff:127.0.0.1",
+      ]);
+    }
+  });
+
+  it("blocks expanded IPv4-mapped RFC1918 on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-expanded-192",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-expanded-192-rebind",
+          resolvedAddresses: ["0:0:0:0:0:ffff:192.168.2.2"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2Expanded192 = decision.hopVerdicts[2];
+    if (hop2Expanded192 && !hop2Expanded192.allowed) {
+      expect(hop2Expanded192.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2Expanded192.hostname).toBe("cdn.worksocial.com");
+      expect(hop2Expanded192.resolvedAddresses).toEqual([
+        "0:0:0:0:0:ffff:192.168.2.2",
+      ]);
+    }
+  });
+
+  it("blocks expanded IPv4-mapped 10.0.0.0/8 on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-expanded-ten",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-expanded-ten-rebind",
+          resolvedAddresses: ["0:0:0:0:0:ffff:10.0.0.9"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2ExpandedTen = decision.hopVerdicts[2];
+    if (hop2ExpandedTen && !hop2ExpandedTen.allowed) {
+      expect(hop2ExpandedTen.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2ExpandedTen.hostname).toBe("cdn.worksocial.com");
+      expect(hop2ExpandedTen.resolvedAddresses).toEqual([
+        "0:0:0:0:0:ffff:10.0.0.9",
+      ]);
+    }
+  });
+
+  it("blocks expanded IPv4-mapped 172.16.0.0/12 on redirect hop 2", () => {
+    const decision = evaluateSsrfRedirectDnsRebindChain({
+      allowedHosts: ALLOWED,
+      hops: [
+        {
+          hopIndex: 0,
+          url: "https://worksocial.com/start",
+          resolvedAddresses: ["93.184.216.34"],
+        },
+        {
+          hopIndex: 1,
+          url: "https://cdn.worksocial.com/hop1-ok-expanded-172",
+          resolvedAddresses: ["151.101.1.1"],
+        },
+        {
+          hopIndex: 2,
+          url: "https://cdn.worksocial.com/hop2-expanded-172-rebind",
+          resolvedAddresses: ["0:0:0:0:0:ffff:172.16.1.1"],
+        },
+      ],
+    });
+    expect(decision.allowed).toBe(false);
+    expect(decision.blockedHopIndex).toBe(2);
+    expect(decision.blockedCode).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+    const hop2Expanded172 = decision.hopVerdicts[2];
+    if (hop2Expanded172 && !hop2Expanded172.allowed) {
+      expect(hop2Expanded172.code).toBe("DNS_REBIND_PRIVATE_ADDRESS");
+      expect(hop2Expanded172.hostname).toBe("cdn.worksocial.com");
+      expect(hop2Expanded172.resolvedAddresses).toEqual([
+        "0:0:0:0:0:ffff:172.16.1.1",
+      ]);
+    }
+  });
+
   it("blocks IPv4-mapped RFC1918 ::ffff:192.168.x on allowlisted hostname (hop 0)", () => {
     const decision = evaluateSsrfRedirectDnsRebindChain({
       allowedHosts: ALLOWED,
