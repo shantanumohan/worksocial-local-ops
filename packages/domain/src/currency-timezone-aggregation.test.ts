@@ -418,6 +418,29 @@ describe("currency-timezone aggregation (T-X060)", () => {
     }
   });
 
+  it("G46: refuses case-insensitive duplicate observationId as INVALID_DIMENSION", () => {
+    const dup = aggregateCurrencyTimezoneSeries([
+      {
+        observationId: "Obs-Case",
+        amountMinor: 100,
+        currency: "USD",
+        reportingTimezone: "America/New_York",
+      },
+      {
+        observationId: "obs-case",
+        amountMinor: 50,
+        currency: "USD",
+        reportingTimezone: "America/New_York",
+      },
+    ]);
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) {
+      expect(dup.code).toBe("INVALID_DIMENSION");
+      expect(dup.totalMinor).toBeNull();
+      expect(dup.reasons[0]).toContain("G46");
+    }
+  });
+
   it("G45: refuses duplicate observationId (trim-equal) as INVALID_DIMENSION", () => {
     const dup = aggregateCurrencyTimezoneSeries([
       {
